@@ -2,18 +2,20 @@
 
 from __future__ import annotations
 
+import shutil
+import ssl
+import subprocess
 import threading
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 
 import pytest
-
-from atlas_richie.document_parser import CidrBlock, UrlFetchPolicy
 from atlas_richie.document_fetcher import (
     DEFAULT_MAX_REDIRECTS,
     DocumentFetcher,
     UrlFetchError,
     UrlPolicyError,
 )
+from atlas_richie.document_parser import CidrBlock, UrlFetchPolicy
 
 pytestmark = pytest.mark.unit
 
@@ -52,7 +54,7 @@ class _Client:
         self.requests: list[str] = []
         self.closed = False
 
-    def stream(self, method, url):
+    def stream(self, method, url, *, extensions):
         self.requests.append(url)
         return self.script[url]
 
@@ -328,6 +330,47 @@ class TestAgainstRealHttpServer:
             httpd.server_close()
             thread.join(5)
 
+    def test_redirect_pins_each_hop_with_environment_proxy_set(
+        self, server, monkeypatch
+    ):
+        monkeypatch.setenv("HTTP_PROXY", "http://unused-proxy.invalid:80")
+        monkeypatch.setenv("NO_PROXY", "")
+        resolved = []
+
+        def resolver(host):
+            resolved.append(host)
+            return ["127.0.0.1"]
+
+        url = server.replace("127.0.0.1", "docs.invalid")
+        fetcher = DocumentFetcher(
+            UrlFetchPolicy(allow_http=True, allow_private_ip=True), resolver=resolver
+        )
+        assert fetcher.fetch(f"{url}/redirect").url == f"{url}/file.pdf"
+        assert resolved == ["docs.invalid", "docs.invalid"]
+
+    def test_connect_failure_tries_another_approved_ip(self, server):
+        url = server.replace("127.0.0.1", "docs.invalid")
+        fetcher = DocumentFetcher(
+            UrlFetchPolicy(allow_http=True, allow_private_ip=True, connect_timeout=0.3),
+            resolver=lambda host: ["127.0.0.2", "127.0.0.1"],
+        )
+        assert fetcher.fetch(f"{url}/file.pdf").data == b"%PDF-1.4 real bytes"
+
+    def test_redirect_disabled_stops_at_first_hop(self, server):
+        policy = UrlFetchPolicy(
+            allow_http=True, allow_private_ip=True, follow_redirects=False
+        )
+        with pytest.raises(UrlPolicyError, match="redirects are disabled"):
+            DocumentFetcher(policy).fetch(f"{server}/redirect")
+
+    def test_non_numeric_resolver_result_rejected_even_with_private_opt_in(self):
+        fetcher = DocumentFetcher(
+            UrlFetchPolicy(allow_private_ip=True),
+            resolver=lambda host: ["second-name.invalid"],
+        )
+        with pytest.raises(UrlPolicyError, match="non-IP"):
+            fetcher.fetch("https://docs.invalid/")
+
     def test_download_with_permissive_policy(self, server) -> None:
         policy = UrlFetchPolicy(allow_http=True, allow_private_ip=True)
         result = DocumentFetcher(policy).fetch(f"{server}/file.pdf")
@@ -352,10 +395,12 @@ class TestAgainstRealHttpServer:
     def test_fetch_source_feeds_the_parser_router(self, server) -> None:
         """下载 → 路由 → 解析全链路（PDF 适配器需已安装）。"""
         pytest.importorskip("atlas_richie.document_parser_pdf")
-        from atlas_richie.document_parser import Format, ParserRouter
+        from atlas_richie.document_parser import (
+            Format,
+            FormatNotSupportedException,
+            ParserRouter,
+        )
         from atlas_richie.document_parser_pdf import PdfParser
-
-        from atlas_richie.document_parser import FormatNotSupportedException
 
         policy = UrlFetchPolicy(allow_http=True, allow_private_ip=True)
         source = DocumentFetcher(policy).fetch_source(f"{server}/file.pdf")
@@ -368,3 +413,76 @@ class TestAgainstRealHttpServer:
             isinstance(getattr(e, "error", None), FormatNotSupportedException)
             for e in events
         ), "格式探测应识别为 PDF 并路由到适配器"
+@pytest.mark.integration
+def test_tls_pinning_preserves_host_sni_and_checks_each_redirect(tmp_path, monkeypatch):
+    # The two virtual hosts share an IP. Only the first name is certified.
+    openssl = shutil.which("openssl")
+    if openssl is None:
+        pytest.skip("openssl required to generate a temporary test certificate")
+    cert = tmp_path / "cert.pem"
+    key = tmp_path / "key.pem"
+    subprocess.run(
+        [
+            openssl,
+            "req",
+            "-x509",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-days",
+            "1",
+            "-subj",
+            "/CN=docs.invalid",
+            "-addext",
+            "subjectAltName=DNS:docs.invalid",
+            "-out",
+            str(cert),
+            "-keyout",
+            str(key),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(cert, key)
+    names = []
+    hosts = []
+    context.set_servername_callback(lambda sock, name, ctx: names.append(name))
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def do_GET(self):
+            hosts.append(self.headers["Host"])
+            self.send_response(302 if self.path == "/redirect" else 200)
+            if self.path == "/redirect":
+                self.send_header(
+                    "Location", f"https://other.invalid:{self.server.server_port}/"
+                )
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    monkeypatch.setenv("SSL_CERT_FILE", str(cert))
+    monkeypatch.setenv("HTTPS_PROXY", "http://unused-proxy.invalid:80")
+    monkeypatch.setenv("NO_PROXY", "")
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        server.socket = context.wrap_socket(server.socket, server_side=True)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            fetcher = DocumentFetcher(
+                UrlFetchPolicy(allow_private_ip=True),
+                resolver=lambda host: ["127.0.0.1"],
+            )
+            host = f"docs.invalid:{server.server_port}"
+            assert fetcher.fetch(f"https://{host}/").status_code == 200
+            with pytest.raises(UrlFetchError, match="CERTIFICATE_VERIFY_FAILED"):
+                fetcher.fetch(f"https://{host}/redirect")
+            assert hosts == [host, host]
+            assert names == ["docs.invalid", "docs.invalid", "other.invalid"]
+        finally:
+            server.shutdown()
+            thread.join(5)

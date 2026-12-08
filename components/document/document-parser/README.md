@@ -53,3 +53,26 @@ chunks = service.chunk("\n\n".join(segments), ChunkingRule.recursive_defaults(80
 `TikaDocumentParser` (320 lines), `FesodDocumentParser`, `UrlFetcher` (399 lines of
 HTTP download plumbing), and the Spring auto-configuration. The fetch *policy* is
 ported; the fetcher itself belongs with an HTTP adapter.
+
+## 应用级配置与流式读取
+
+`ParserRouter(properties=ParserProperties(max_segment_characters=16384))` 设置默认分段大小。
+默认解析期限为两分钟，在解析检查点检查。单次传入的 `ParserContext` 优先。
+例如 `ParserContext(max_segment_length=None)` 允许超长段。PDF 图片识别阈值由
+`PdfParser` 配置，URL 下载策略由 `DocumentFetcher` 配置。
+
+```python
+from pathlib import Path
+from atlas_richie.document_parser import DocumentReader, FileSource, ReadFailed, ReadSection
+
+reader = DocumentReader()
+for event in reader.read_events(FileSource(Path("guide.md"))):
+    if isinstance(event, ReadSection):
+        print(event.file_name, event.section.text)
+    elif isinstance(event, ReadFailed):
+        raise event.error
+```
+
+`read()` 聚合正文与图片，读取失败时抛出异常。`read_streaming_all(sources, listener)`
+按输入顺序调用 `listener.on_event`，每个文件以 ReadFinished 或 ReadFailed 结束。
+读取 URL 时传入 `DocumentReader(fetch_source=fetcher.fetch_source)`，网络请求沿用下载器的策略。

@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import io
 from collections.abc import Iterator
-from pathlib import Path
+from time import monotonic
 from typing import BinaryIO
 
 from .model import (
@@ -74,10 +74,14 @@ class TextFastPathParser:
         name_hint = source.name_hint
         stream = _open(source)
         owns_stream = isinstance(source, (FileSource, BytesSource))
+        reader = io.TextIOWrapper(stream, encoding="utf-8", newline="")
+        deadline = monotonic() + context.timeout.total_seconds() if context.timeout else None
         try:
             paragraph: list[str] = []
             order = 0
-            for raw_line in io.TextIOWrapper(stream, encoding="utf-8", newline=""):
+            for raw_line in reader:
+                if deadline is not None and monotonic() >= deadline:
+                    raise DocumentParseException("text parsing timed out")
                 line = raw_line.rstrip("\r\n")
                 if not line.strip():
                     if paragraph:
@@ -89,12 +93,16 @@ class TextFastPathParser:
                     continue
                 paragraph.append(line)
                 joined = "\n".join(paragraph)
-                while context.max_segment_length is not None and len(joined) >= context.max_segment_length:
-                    end = context.max_segment_length
-                    head, joined = joined[:end], joined[end:]
-                    for event in self._emit(head.strip(), name_hint, order, context):
-                        order += 1
-                        yield event
+                limit = context.max_segment_length
+                if limit is not None and len(joined) >= limit:
+                    end = len(joined) - len(joined) % limit
+                    for start in range(0, end, limit):
+                        if deadline is not None and monotonic() >= deadline:
+                            raise DocumentParseException("text parsing timed out")
+                        for event in self._emit(joined[start:start + limit], name_hint, order, context):
+                            order += 1
+                            yield event
+                    joined = joined[end:]
                 paragraph = joined.split("\n") if joined else []
             if paragraph:
                 text = "\n".join(paragraph).strip()
@@ -107,6 +115,7 @@ class TextFastPathParser:
                 0,
             )
         finally:
+            reader.detach()
             if owns_stream:
                 stream.close()
 

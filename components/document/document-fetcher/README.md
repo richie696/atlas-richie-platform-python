@@ -5,7 +5,7 @@
 此前 core 只有 SSRF 规则而没有执行者：`ParserRouter` 遇到 `UrlSource` 直接抛
 「先下载再解析」。本包补上那个执行者。
 
-依赖 `document-parser` + `httpx-env` + `httpx`。
+依赖 `document-parser` + `httpx`。
 
 ## 安全设计
 
@@ -16,14 +16,10 @@
   allowlist 是显式 opt-in，可覆盖私网拒绝但**不能**覆盖 HTTP 拒绝。
 - **流式大小上限**：边下边计数，超过 `max_bytes` 立即中断，不先吞满内存。
 - **超时**：connect / read 分别取自 policy。
-- 复用 `httpx-env` 的 `no_proxy_ipv6_guard`，规避 httpx 对 NO_PROXY 中
-  带方括号 IPv6 的解析 bug。
-
-## 已知限制
-
-DNS 校验与建连之间存在 rebinding 窗口：校验用的解析结果与 httpx 实际建连
-时的解析可能不同。要彻底消除需把连接钉在校验过的 IP 上（自定义 transport），
-本包未做，调用方若面对不可信 URL 应在网络层再加一道出站隔离。
+- **连接目标**：每一跳只向本次通过策略的数字 IP 直连，连接失败时可尝试同次解析中的其他已批准地址。
+  HTTP Host（含非默认端口）、TLS SNI 和证书主机名验证均使用原 URL 的主机身份。
+  同一 IP 上的不同域名分别建立连接。此下载器直连目标，环境代理不参与转发。
+  自定义 `client_factory` 应使用传入的 transport 和客户端选项。
 
 ## 用法
 

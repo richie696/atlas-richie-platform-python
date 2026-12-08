@@ -23,6 +23,7 @@ from .model import (
     ImageStreaming,
     ParseEvent,
     ParserContext,
+    ParserProperties,
     ParserSource,
     Streaming,
     StreamSource,
@@ -31,6 +32,8 @@ from .model import (
 from .listener import ListenerBus, ParseListener, dispatch_event
 from .policy import CidrBlock, UrlFetchPolicy
 from .router import DocumentParser, ParserRouter
+from .reader import (DocumentReader, ReadEvent, ReadFailed, ReadFinished, ReadImage,
+                     ReadListener, ReadResult, ReadSection, ReadSummary)
 from .text import TextFastPathParser, supports
 
 __version__ = importlib.metadata.version("atlas-richie-document-parser")
@@ -53,6 +56,9 @@ __all__ = [
     "ImageStreaming",
     "ParseEvent",
     "ParserContext",
+    "ParserProperties",
+    "DocumentReader", "ReadEvent", "ReadFailed", "ReadFinished", "ReadImage",
+    "ReadListener", "ReadResult", "ReadSection", "ReadSummary",
     "ParserRouter",
     "ParserSource",
     "Streaming",

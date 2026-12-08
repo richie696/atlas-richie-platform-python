@@ -141,9 +141,9 @@ class Failed(ParseEvent):
 
 @dataclass(frozen=True, slots=True)
 class ParserContext:
-    max_segment_length: int | None = None
+    max_segment_length: int | None = 16 * 1024
     emit_images: bool = False
-    timeout: timedelta | None = None
+    timeout: timedelta | None = timedelta(minutes=2)
     metadata: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -155,6 +155,23 @@ class ParserContext:
     @classmethod
     def defaults(cls) -> ParserContext:
         return cls()
+
+
+@dataclass(frozen=True, slots=True)
+class ParserProperties:
+    """Application defaults. An explicit per-document context takes precedence."""
+
+    enabled: bool = True
+    max_segment_characters: int = 16 * 1024
+    parse_timeout: timedelta = timedelta(minutes=2)
+    emit_images: bool = False
+
+    def __post_init__(self) -> None:
+        if self.max_segment_characters <= 0 or self.parse_timeout <= timedelta(0):
+            raise ValueError("segment limit and parse timeout must be positive")
+
+    def context(self) -> ParserContext:
+        return ParserContext(self.max_segment_characters, self.emit_images, self.parse_timeout)
 
 
 @dataclass(frozen=True, slots=True)
@@ -213,6 +230,7 @@ __all__ = [
     "ImageStreaming",
     "ParseEvent",
     "ParserContext",
+    "ParserProperties",
     "ParserSource",
     "Streaming",
     "StreamSource",
