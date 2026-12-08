@@ -20,8 +20,8 @@
 
 设计:
 
-- 真实生产 backend(AWS KMS / Vault Transit / PKCS#11 HSM / Azure
-  Key Vault / ...)实现 `KeyWrappingBackend` + `SigningBackend` 两个
+- 真实生产 backend(AWS KMS / Vault Transit / PKCS#11 HSM /
+  ...)实现 `KeyWrappingBackend` + `SigningBackend` 两个
   Protocol,framework 通过组合使用。
 - framework 自身提供 `cryptography` 库驱动的本地实现
   (见 `DefaultSecretCipher` / `DefaultSigningService`),不依赖

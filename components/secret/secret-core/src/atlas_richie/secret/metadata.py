@@ -6,7 +6,7 @@
 `SecretBackend` / `SecretCapability`。
 
 - `SecretBackend` — StrEnum,标识 secret 的物理存储后端(in_memory / env /
-  file / redis / vault / openbao / pkcs11 / aws / azure / gcp / aliyun /
+  file / redis / vault / openbao / pkcs11 / aws / gcp / aliyun /
   tencent / huawei / baidu / volcengine / oci / ibm / kmip / barbican)。
   Python 端只暴露 framework 关心的 4 个本地 backend;远程 backend 留作
   `secret-redis` 等独立 wheel 实现。
@@ -55,7 +55,6 @@ class SecretBackend(StrEnum):
     OPENBAO = "openbao"
     PKCS11 = "pkcs11"
     AWS = "aws"
-    AZURE = "azure"
     GCP = "gcp"
     ALIYUN = "aliyun"
     TENCENT = "tencent"

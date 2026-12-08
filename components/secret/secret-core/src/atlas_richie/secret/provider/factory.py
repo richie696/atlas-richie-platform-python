@@ -6,7 +6,7 @@
 `cn.richie696.component.secret.api.provider.SecretProviderSession`。
 
 `SecretProviderFactory` Protocol 是 backend 包(redis / vault / openbao /
-pkcs11 / aws / azure / ...)接入 secret 框架的唯一入口。框架从不
+pkcs11 / aws / ...)接入 secret 框架的唯一入口。框架从不
 import 任何后端实现;后端实现方提供 factory,facade 在 `install()` 时
 构造 session。
 

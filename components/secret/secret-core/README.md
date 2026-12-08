@@ -6,7 +6,7 @@ testkit / provider SPI / crypto envelope / local providers).
 
 The Python side consolidates the Java 21 sub-modules into one wheel
 with internal sub-packages. Remote backends (redis / vault / openbao /
-pkcs11 / aws / azure / gcp / aliyun / tencent / huawei / baidu / volcengine
+pkcs11 / aws / gcp / aliyun / tencent / huawei / baidu / volcengine
 / oci / ibm-key-protect / kmip / barbican) live in separate wheels
 starting with `atlas-richie-secret-redis`.
 

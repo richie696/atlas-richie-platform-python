@@ -56,7 +56,7 @@ class TestRequireAadSupport:
                              can_list=False, encrypts_at_rest=True,
                              signs_values=False, cacheable=False),
             context=None,
-            backend_label="azure",
+            backend_label="ibm",
         )
 
     def test_empty_aad_ok(self) -> None:
@@ -66,7 +66,7 @@ class TestRequireAadSupport:
                              can_list=False, encrypts_at_rest=True,
                              signs_values=False, cacheable=False),
             context=context,
-            backend_label="azure",
+            backend_label="ibm",
         )
 
     def test_non_empty_aad_raises_capability(self) -> None:
@@ -82,10 +82,10 @@ class TestRequireAadSupport:
                                  encrypts_at_rest=True, signs_values=False,
                                  cacheable=False),
                 context=context,
-                backend_label="azure",
+                backend_label="ibm",
             )
         assert "SEC-CAP-001" in str(info.value)
-        assert "azure" in str(info.value)
+        assert "ibm" in str(info.value)
 
 
 class TestHasAad:

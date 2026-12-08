@@ -22,7 +22,7 @@
 - Testkit:`StubSecretCallback` / `RecordingSnapshotListener` /
   `ProviderBundle`
 
-后端(redis / vault / openbao / pkcs11 / aws / azure / gcp / 国内云 ...)
+后端(redis / vault / openbao / pkcs11 / aws / gcp / 国内云 ...)
 是独立 wheel(从 `atlas-richie-secret-redis` 开始),不在本包内。
 
 English

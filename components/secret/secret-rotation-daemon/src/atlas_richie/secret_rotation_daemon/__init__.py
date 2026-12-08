@@ -4,7 +4,7 @@
 ----
 对位 Java `cn.richie696.component.secret.bootstrap.RotationPublisher`。
 Python 端抽到独立 wheel,给所有 backend(Vault / OpenBao / AWS /
-Azure / GCP / Redis / HSM 不支持)共用。
+GCP / Redis / HSM 不支持)共用。
 
 2 个 public symbol:`SecretRotationDaemon` + `SecretRotated` event。
 

@@ -6,7 +6,7 @@
 SDK 化后,每个 provider 都要明确声明:
 
 1. **AAD 支持**:支持 wrap / unwrap 时是否接受非空
-   `CryptoContext.aad`;Azure RSA / IBM Key Protect / Baidu BCE
+   `CryptoContext.aad`;IBM Key Protect / Baidu BCE
    这类 API 不支持 AAD,如果调用方传了非空 AAD,必须报
    `SEC-CAP-001`(而不是 `SEC-CRYPTO-001`)
 2. **Secret read 能力**:`can_read=True` 才能调用 `read` /

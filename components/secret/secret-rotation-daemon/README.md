@@ -6,8 +6,8 @@ detected.
 
 ## Motivation
 
-Most cloud secret backends (AWS Secrets Manager, Vault, Azure Key
-Vault, GCP Secret Manager) support **automatic rotation**: an
+Most cloud secret backends (AWS Secrets Manager, Vault, GCP Secret
+Manager) support **automatic rotation**: an
 operator can rotate the underlying value, the backend persists a
 new version, and downstream clients transparently see the new
 value the next time they read. But the framework's
@@ -25,7 +25,7 @@ to *push* the change to those caches.
   its cache
 
 The daemon works against any backend that implements
-`SecretOperations` (Vault / OpenBao / AWS / Azure / GCP / Redis
+`SecretOperations` (Vault / OpenBao / AWS / GCP / Redis
 *Local* providers, but not HSM / pure-crypto providers).
 
 ## Quick start

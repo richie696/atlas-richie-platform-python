@@ -25,8 +25,7 @@
 
 `ResolvedAliyunConfiguration` 是 frozen dataclass,持有
 `provider_id` / `properties` / `configuration_hash` /
-`capability`,与其它 backend wheel(`secret-aws-kms` /
-`secret-azure-keyvault`)保持形状一致。
+`capability`,与其它 backend wheel(`secret-aws-kms` 等)保持形状一致。
 
 English
 --------

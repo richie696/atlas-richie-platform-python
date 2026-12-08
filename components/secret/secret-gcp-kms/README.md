@@ -13,7 +13,7 @@ secret platform. Implements the **4-SPI subset** that Java
 | `SecretProviderSession` | yes | Provider lifecycle |
 | `SecretListable` | **no** | Java side's capability declaration does not include LIST |
 
-Same narrower 4-SPI scope as the Azure wheel (R-236) — Java
+Same narrower 4-SPI scope as R-236 — Java
 `GcpSecretBootstrapProviderFactory` declares only
 `SECRET_READ / SECRET_VERSIONING / KEY_WRAP / KEY_UNWRAP`.
 
@@ -35,6 +35,6 @@ integration markers `pytest.skip` gracefully.
 ## See also
 
 - `atlas-richie-secret-core` — framework + Protocols
-- `atlas-richie-secret-vault` / `atlas-richie-secret-aws-kms` /
-  `atlas-richie-secret-azure-keyvault` — sibling remote backends
+- `atlas-richie-secret-vault` / `atlas-richie-secret-aws-kms` —
+  sibling remote backends
 - `R-237-secret-gcp-kms-handoff.md` (handoff note; retired with the process material, not shipped)
