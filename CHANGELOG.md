@@ -14,6 +14,8 @@ categories and Semantic Versioning.
 - OCR 新增扫描 PDF 解析、Tesseract、PaddleOCR、PaddleOCR-VL、MinerU，以及四家云 OCR 适配。Tesseract 和 PaddleOCR 已通过真实模型识别验收。
 - 自托管 OCR 新增 `deploy/ocr-sidecars`：实现 Atlas PaddleOCR-VL 与 MinerU 协议的 sidecar 服务（仅标准库，运行在模型自己的虚拟环境），附 stub 引擎离线自检；两个适配器已通过真实模型识别验收。
 - 平台新增 i18n 字典、MongoDB 租户仓储、审计日志、OpenTelemetry、gRPC 服务发现、NATS、MQTT 和 Pulsar 消息适配。AI 客户端支持对话、流式响应、批量嵌入、分账户密钥池和多模态接口。
+- AI 新增厂商云端实测入口 `components/ai/tests/test_vendor_live.py`：按 `ATLAS_AI_LIVE_CAPABILITY` 逐项选择对话与流式、图像生成、语音合成、音频转写、实时语音会话与 DashScope 临时令牌，未选中即跳过、选中缺配置即失败，语音会话带超时边界以免厂商无响应时挂死。对话与流式已在火山方舟通过真实调用验收（2026-12-08，模型 `doubao-seed-2-0-lite-260428`）；其余能力尚无厂商凭据，未验收。
+- AI 模型调用超时改为可配置：`ModelEndpoint(timeout=HttpTimeout(...))` 覆盖同步、SSE、密钥池、multipart 与工具回调路径；`DashScopeTokenIssuer(..., timeout=...)` 覆盖临时令牌交换；`open_voice_session(..., open_timeout=, close_timeout=)` 覆盖实时语音的握手与关闭握手。未设置时行为不变：沿用宿主 `HttpClient` 预算，语音握手保持 10 秒与 3 秒。
 - 对象存储增加 OSS、COS、OBS、TOS、KS3 和文件共享适配。OSS、COS、OBS、TOS 已通过真实桶对象与预签名验收。
 - 向量存储新增 Redis Search、Milvus、Qdrant、Weaviate、Neo4j 与 MongoDB Atlas 适配，均已通过真实服务上的权限过滤和检索验收，其中 Atlas 使用官方 Atlas Local。DashVector、VikingDB 和腾讯 VectorDB 适配已通过本地协议测试。
 

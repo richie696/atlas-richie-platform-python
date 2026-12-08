@@ -3,6 +3,7 @@
 import base64
 import json
 import logging
+import math
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
@@ -65,9 +66,13 @@ class VoiceSession:
 
 
 @contextmanager
-def open_voice_session(ticket: StsTicket, scope: StsScope, *, voice=None, language="zh-CN"):
+def open_voice_session(ticket: StsTicket, scope: StsScope, *, voice=None, language="zh-CN",
+                        open_timeout=10, close_timeout=3):
     if scope.vendor not in ("dashscope", "zhipu") or scope.auth_domain != "bearer" or scope.capability != "voice-chat":
         raise ValueError("unsupported realtime voice scope")
+    if not all(isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value > 0
+               for value in (open_timeout, close_timeout)):
+        raise ValueError("realtime voice timeouts must be finite and positive")
     url = urlsplit(scope.endpoint)
     if not url.hostname or url.username is not None or url.password is not None or url.fragment:
         raise ValueError("invalid realtime voice endpoint")
@@ -86,7 +91,7 @@ def open_voice_session(ticket: StsTicket, scope: StsScope, *, voice=None, langua
     # Supply a dedicated logger so application-wide DEBUG cannot print the ticket.
     transport_log = logging.Logger("atlas_richie.ai.voice.transport", logging.WARNING)
     with connect(scope.endpoint, additional_headers=headers, proxy=None, logger=transport_log,
-                 open_timeout=10, close_timeout=3) as socket:
+                 open_timeout=open_timeout, close_timeout=close_timeout) as socket:
         conversation = VoiceSession(socket, scope.vendor)
         conversation._send("session.update", session=session)
         yield conversation

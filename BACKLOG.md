@@ -295,7 +295,7 @@
 - [x] **nats**。真实 JetStream 验证 durable 恢复、W3C 跨连接传播、消费端租约、ACK 丢失与 Redis 竞争。实测配置漂移拒绝和服务端 MAX_DELIVERIES 事件持久化：死信目标暂不可用时保留 advisory，恢复后读取原消息并投递。
 - [x] **mqtt**。EMQX 5.8.8 验证了 MQTT 3.1.1/5 的 QoS、遗嘱、断线重订阅及过期 ACK 拒绝。真实服务验证了应用心跳、PUBACK 延迟和失败率、Redis 跨客户端过滤，以及持久会话恢复和 v5 消息属性。
 - [x] **grpc**。已验证四种 RPC、请求身份、服务端指标、限流、优雅退出和双节点发现轮转；长连接池复用、摘除后排空、流式完成回调与客户端/服务端父子 span 均已通过真实 RPC。
-- [ ] **ai**。真实 llama.cpp 已验证文本对话、SSE 和批量嵌入。回环 HTTP/WebSocket 测试覆盖租户和账户密钥隔离、429 冷却、图像和音频调用、DashScope 与智谱语音会话，以及 DashScope 短期令牌交换。腾讯 TC3 签名与 Java 测试向量一致。厂商多模态、语音及短期令牌的云端验收仍待完成。
+- [ ] **ai**。真实 llama.cpp 已验证文本对话、SSE 和批量嵌入。回环 HTTP/WebSocket 测试覆盖租户和账户密钥隔离、429 冷却、图像和音频调用、DashScope 与智谱语音会话，以及 DashScope 短期令牌交换。腾讯 TC3 签名与 Java 测试向量一致。厂商多模态、语音及短期令牌的云端验收仍待完成；实测入口已就绪（`components/ai/tests/test_vendor_live.py`，按 `ATLAS_AI_LIVE_CAPABILITY` 逐项选择对话与流式、图像生成、语音合成、音频转写、实时语音会话与 DashScope 临时令牌）。其中对话与流式已于 2026-12-08 在火山方舟（`https://ark.cn-beijing.volces.com/api/v3`，模型 `doubao-seed-2-0-lite-260428`）通过真实调用验收：同步返回文本，SSE 以 `[DONE]` 收尾；其余能力本机无对应厂商凭据，尚未验收。
   对话支持按模型熔断与按请求选择工具。测试验证了半开恢复、取消流、执行回调前校验整批参数，以及回调启动后限制回退，避免重复执行带副作用的操作。
 - [x] **microservice**。真实同步与异步 HTTP 客户端验证入站请求 ID 透传、可信目标白名单、显式 ID 优先以及请求上下文隔离。
 - [x] **dao / liquibase 编排**（2026-12-02）：本项剩余的多组件聚合已随 P1 persistence 交付。

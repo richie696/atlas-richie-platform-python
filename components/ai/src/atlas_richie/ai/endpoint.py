@@ -9,7 +9,7 @@ from itertools import chain
 from threading import Condition
 from time import monotonic
 
-from atlas_richie.http import HttpClient, HttpRequest, HttpStatusError, MultipartPart
+from atlas_richie.http import HttpClient, HttpRequest, HttpStatusError, HttpTimeout, MultipartPart
 
 
 class CredentialUnavailable(TimeoutError):
@@ -110,17 +110,23 @@ class ModelEndpoint:
     model: str
     api_key: str | None = field(default=None, repr=False)
     key_pool: ApiKeyPool | None = field(default=None, repr=False)
+    timeout: HttpTimeout | None = None
 
     def __post_init__(self):
         if self.api_key is not None and self.key_pool is not None:
             raise ValueError("configure either a static credential or a pool")
+        if self.timeout is not None and not isinstance(self.timeout, HttpTimeout):
+            raise ValueError("timeout must be an HttpTimeout")
 
     def _request(self, resource, key, body, parts):
         url = f"{self.base_url.rstrip('/')}/{resource}"
         request = HttpRequest.post(url, headers={"Authorization": f"Bearer {key}"} if key else {})
         if parts is not None:
-            return request.with_multipart([MultipartPart("model", self.model.encode()), *parts])
-        return request.with_json({**body, "model": self.model})
+            request = request.with_multipart([MultipartPart("model", self.model.encode()), *parts])
+        else:
+            request = request.with_json({**body, "model": self.model})
+        # A per-request budget replaces the whole client budget, so callers pass every phase they need.
+        return request.with_timeout(self.timeout) if self.timeout is not None else request
 
     def request(self, resource: str, body: dict) -> HttpRequest:
         if self.key_pool is not None:

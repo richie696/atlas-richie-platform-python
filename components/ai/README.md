@@ -110,6 +110,8 @@ decodes returned Base64 bytes or returns a provider URL without downloading it.
 transcription. These calls use the endpoint's static or leased credential.
 Local HTTP tests check the JSON, binary and multipart exchanges. Provider image
 or speech inference requires a configured service supporting that capability.
+`components/ai/tests/test_vendor_live.py` drives one real endpoint per
+capability; see [Vendor cloud acceptance](#vendor-cloud-acceptance).
 
 ## Short-lived voice credentials
 
@@ -156,8 +158,9 @@ session as a context manager, call `send_pcm` for PCM16 mono input frames,
 `interrupt` to cancel, and consume `events()` until session close. Reading is
 synchronous and applies receive-side backpressure. Local WebSocket tests verify
 both vendors' session shapes, audio framing, cancellation and returned events.
-Cloud token permissions, vendor WebSocket handshakes, inference quality and
-cloud-side session expiry have not been accepted against a vendor service.
+No vendor service has been contacted yet. `components/ai/tests/test_vendor_live.py`
+opens one real session with a bounded wait; see
+[Vendor cloud acceptance](#vendor-cloud-acceptance).
 
 The host supplies the authorized scope, workspace URL, secret lookup and
 microphone PCM16 bytes for a DashScope conversation.
@@ -175,6 +178,89 @@ def speak(scope, workspace_token_url, read_master_key, microphone_pcm):
             if event.kind in {"transcript_final", "session_end", "error"}:
                 return event
 ```
+
+## Call timeouts
+
+Model calls use the timeout budget of the `HttpClient` the host supplies. Give
+one endpoint its own budget with `ModelEndpoint(base_url, model, ..., timeout=HttpTimeout(...))`;
+it applies to synchronous calls, SSE streams, pooled credentials, multipart
+uploads and tool callbacks. A per-request budget replaces the whole client
+budget, so pass every phase you need: `HttpTimeout(connect=5, read=600)` means
+connect 5s, read 600s, write 20s and pool 5s (the component defaults), not the
+host client's values. Leave `timeout` unset to keep the client defaults.
+
+`DashScopeTokenIssuer(scope, exchange_url, master_key, timeout=...)` applies the
+same budget to the temporary-token exchange, which otherwise uses the
+component-owned default client. `open_voice_session(ticket, scope, ...,
+open_timeout=10, close_timeout=3)` bounds the WebSocket opening and closing
+handshakes; both values must be finite and positive.
+
+## Vendor cloud acceptance
+
+`components/ai/tests/test_vendor_live.py` runs one selected paid capability
+against a real vendor. Each test skips unless `ATLAS_AI_LIVE_CAPABILITY` names
+it and fails when the selected capability is missing settings, so a checkout
+without vendor credentials stays green. Credentials are read from the
+environment only; no test prints a key, token or ticket header.
+
+| Capability | `ATLAS_AI_LIVE_CAPABILITY` | Required settings |
+| --- | --- | --- |
+| Chat and streaming | `chat` | `ATLAS_AI_LIVE_BASE_URL`, `ATLAS_AI_LIVE_API_KEY`, `ATLAS_AI_LIVE_CHAT_MODEL` |
+| Image generation | `image` | `ATLAS_AI_LIVE_BASE_URL`, `ATLAS_AI_LIVE_API_KEY`, `ATLAS_AI_LIVE_IMAGE_MODEL` |
+| Speech synthesis | `speech` | `ATLAS_AI_LIVE_BASE_URL`, `ATLAS_AI_LIVE_API_KEY`, `ATLAS_AI_LIVE_SPEECH_MODEL`, `ATLAS_AI_LIVE_SPEECH_VOICE` |
+| Transcription | `transcription` | `ATLAS_AI_LIVE_BASE_URL`, `ATLAS_AI_LIVE_API_KEY`, `ATLAS_AI_LIVE_TRANSCRIPTION_MODEL`, `ATLAS_AI_LIVE_AUDIO_FILE` |
+| Realtime voice | `voice` | `ATLAS_AI_LIVE_VOICE_VENDOR`, `ATLAS_AI_LIVE_VOICE_ENDPOINT`, `ATLAS_AI_LIVE_VOICE_MODEL`, `ATLAS_AI_LIVE_VOICE_PCM`, plus `ATLAS_AI_LIVE_VOICE_TOKEN_URL` with `ATLAS_AI_LIVE_VOICE_MASTER_KEY` or `ATLAS_AI_LIVE_VOICE_BEARER` |
+| DashScope temporary token | `token` | `ATLAS_AI_LIVE_DASHSCOPE_TOKEN_URL`, `ATLAS_AI_LIVE_DASHSCOPE_MASTER_KEY` |
+
+Optional settings refine what is asserted: `ATLAS_AI_LIVE_CHAT_PROMPT`,
+`ATLAS_AI_LIVE_CHAT_EXPECTED_TEXT` (asserted inside both the synchronous and
+the streamed answer), `ATLAS_AI_LIVE_IMAGE_PROMPT`,
+`ATLAS_AI_LIVE_IMAGE_SIZE`, `ATLAS_AI_LIVE_SPEECH_TEXT`,
+`ATLAS_AI_LIVE_SPEECH_FORMAT`, `ATLAS_AI_LIVE_AUDIO_MEDIA_TYPE` (required for
+an unknown audio suffix), `ATLAS_AI_LIVE_EXPECTED_TEXT` (asserted inside the
+transcription), `ATLAS_AI_LIVE_VOICE_NAME`, `ATLAS_AI_LIVE_VOICE_TIMEOUT`
+(seconds, default 30) and `ATLAS_AI_LIVE_DASHSCOPE_TTL` (seconds, default 60).
+`ATLAS_AI_LIVE_TIMEOUT` (seconds) applies one uniform per-request budget to every
+HTTP model call and to the token exchange, while
+`ATLAS_AI_LIVE_VOICE_OPEN_TIMEOUT` (default 10) and
+`ATLAS_AI_LIVE_VOICE_CLOSE_TIMEOUT` (default 3) bound the voice handshakes; see
+[Call timeouts](#call-timeouts).
+Setting `ATLAS_AI_LIVE_CHAT_MODEL` extends the token test: the issued temporary
+token must then be accepted by a real `chat/completions` call.
+
+```bash
+ATLAS_AI_LIVE_CAPABILITY=token \
+ATLAS_AI_LIVE_DASHSCOPE_TOKEN_URL="https://<workspace>.<region>.maas.aliyuncs.com/api/v1/tokens" \
+ATLAS_AI_LIVE_DASHSCOPE_MASTER_KEY="$DASHSCOPE_API_KEY" \
+python -m pytest components/ai/tests/test_vendor_live.py -q
+```
+
+What the vendor documentation establishes, and what it does not:
+
+- The Model Studio temporary-key page documents
+  `POST https://{WorkspaceId}.<region>.maas.aliyuncs.com/api/v1/tokens?expire_in_seconds=<1..1800>`
+  with `Authorization: Bearer <API key>` and a `{"token": "st-…", "expires_at": <unix seconds>}`
+  response, and asks callers to migrate off the shared `dashscope.aliyuncs.com`
+  domain. `DashScopeTokenIssuer` accepts both host forms, appends
+  `expire_in_seconds` itself and rejects an echoed master key.
+- The realtime page documents `wss://{WorkspaceId}.<region>.maas.aliyuncs.com/api-ws/v1/realtime?model=<model>`
+  with bearer authentication, which matches the handshake `open_voice_session`
+  performs. The same page requires VAD mode to set
+  `session.turn_detection.type` and Manual mode to send
+  `input_audio_buffer.commit` before `response.create`. The component sends
+  neither, so a vendor may answer nothing. The live test therefore bounds the
+  wait, closes the session and reports the received event kinds instead of
+  hanging; a silent vendor is a component gap, not something to paper over.
+- The compatible-mode pages read so far document `chat/completions` only. No
+  page read confirms that a vendor serves `images/generations`, `audio/speech`
+  or `audio/transcriptions` on an OpenAI-compatible base URL, so the media
+  capabilities stay endpoint-driven and each one is accepted separately.
+
+Chat and streaming were accepted against Volcano Ark on 2026-12-08
+(`https://ark.cn-beijing.volces.com/api/v3`, model `doubao-seed-2-0-lite-260428`):
+the synchronous call returned text and the SSE stream ended with `[DONE]`. The
+image, speech, transcription, realtime voice and temporary-token capabilities
+have not been accepted against any vendor service.
 
 Run `python -m pytest components/ai/tests/test_vendor_auth.py
 components/ai/tests/test_realtime.py` from the checkout with the AI test extra

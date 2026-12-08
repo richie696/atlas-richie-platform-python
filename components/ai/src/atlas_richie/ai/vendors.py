@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from time import time
 from urllib.parse import urlsplit
 
-from atlas_richie.http import HttpClient, HttpRequest
+from atlas_richie.http import HttpClient, HttpClientOptions, HttpRequest, HttpTimeout
 
 from .sts import IssuedHeaders, StsScope
 
@@ -16,7 +16,8 @@ from .sts import IssuedHeaders, StsScope
 class DashScopeTokenIssuer:
     """Exchange a server-held key for a temporary Model Studio token at the configured workspace."""
 
-    def __init__(self, scope: StsScope, exchange_url: str, master_key: Callable[[], str]):
+    def __init__(self, scope: StsScope, exchange_url: str, master_key: Callable[[], str], *,
+                 timeout: HttpTimeout | None = None):
         target = urlsplit(exchange_url)
         local = target.hostname in {"127.0.0.1", "::1"} and target.scheme == "http"
         official = target.scheme == "https" and target.hostname is not None and (
@@ -28,7 +29,10 @@ class DashScopeTokenIssuer:
             raise ValueError("invalid DashScope token exchange URL")
         if scope.vendor != "dashscope" or scope.auth_domain != "bearer":
             raise ValueError("expected a DashScope bearer scope")
+        if timeout is not None and not isinstance(timeout, HttpTimeout):
+            raise ValueError("timeout must be an HttpTimeout")
         self._scope, self._exchange_url, self._master_key = scope, exchange_url, master_key
+        self._timeout = timeout
 
     def __call__(self, scope: StsScope, issued_at: float, ttl: float) -> IssuedHeaders:
         if scope != self._scope:
@@ -42,7 +46,8 @@ class DashScopeTokenIssuer:
         request = HttpRequest.post(self._exchange_url, headers={"Authorization": f"Bearer {master}"})
         request = request.with_query_param("expire_in_seconds", str(seconds))
         # The component-owned default HTTP client does not follow redirects.
-        with HttpClient() as http:
+        options = HttpClientOptions(timeout=self._timeout) if self._timeout is not None else None
+        with HttpClient(options) as http:
             result = http.send(request).require_success().json()
         token = result.get("token") if isinstance(result, dict) else None
         if not isinstance(token, str) or not token.startswith("st-") or len(token) <= 3 or master in token:
