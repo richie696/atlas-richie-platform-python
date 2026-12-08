@@ -1,7 +1,7 @@
 """向量 Store 的能力与分数语义契约。
 
 对应 Java `cn.richie696.component.vector.topology` 中的声明式部分
-（不含 Spring 自动装配、连接注册表与启动编排）。
+（连接管理与启动编排见 `runtime` 模块）。
 
 为什么需要这层：不同 provider 的"score"根本不是同一个量纲 —— Milvus 返回
 距离（越小越好）、pgvector 返回余弦距离、Redis 返回归一化相似度。直接把

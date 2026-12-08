@@ -121,6 +121,19 @@ from .query import (
     VectorSearchExecution,
     VectorSearchExecutionReceipt,
 )
+from .diagnostics import (
+    VectorErrorCategory,
+    VectorHealthReport,
+    VectorStoreDiagnostics,
+    VectorStoreHealthSnapshot,
+    VectorStoreHealthStatus,
+)
+from .runtime import (
+    VectorStoreDefinition,
+    VectorStoreStartupFailure,
+    VectorTopologyInitializationError,
+    VectorTopologyRuntime,
+)
 from .topology import (
     VectorCapability,
     VectorCapabilityDescriptor,
@@ -245,6 +258,15 @@ __all__ = [
     "VectorSearchExecutionReceipt",
     "VectorSearchExecution",
     "VectorStoreId",
+    "VectorStoreDefinition",
+    "VectorStoreStartupFailure",
+    "VectorTopologyInitializationError",
+    "VectorTopologyRuntime",
+    "VectorErrorCategory",
+    "VectorHealthReport",
+    "VectorStoreDiagnostics",
+    "VectorStoreHealthSnapshot",
+    "VectorStoreHealthStatus",
     "VectorCapability",
     "VectorCapabilityOperation",
     "VectorCapabilityDescriptor",

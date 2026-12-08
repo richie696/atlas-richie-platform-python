@@ -19,6 +19,43 @@
 
 provider 适配器（如 `atlas-richie-vector-pgvector`）单独安装，核心层不引入任何驱动。
 
+## 多 Store 装配与诊断
+
+用 `VectorTopologyRuntime.start()` 在应用启动时装配连接与命名 Store。应用注入连接上下文和创建引擎的函数，核心复用现有 `VectorStoreEngine` 契约。
+
+```python
+from atlas_richie.vector_core import (
+    VectorStoreDefinition,
+    VectorStoreDiagnostics,
+    VectorTopologyRuntime,
+)
+
+with VectorTopologyRuntime.start(
+    connections={"primary": open_primary, "archive": open_archive},
+    stores=[
+        VectorStoreDefinition(
+            "products", "primary", create_products,
+            required_capabilities=("ACL_FILTER",),
+        ),
+        VectorStoreDefinition("history", "archive", create_history, required=False),
+    ],
+) as runtime:
+    products = runtime.require_store("products")
+    diagnostics = VectorStoreDiagnostics(runtime, {"products": probe_products})
+    report = diagnostics.check_all()
+```
+
+连接工厂返回上下文管理器。同名连接由多个 Store 复用，同一次启动最多打开一次。
+Store 工厂返回由 Runtime 负责关闭的引擎。若工厂在返回前失败，由工厂清理其间创建的资源。
+退出 Runtime 时先关闭引擎，再关闭连接。必需 Store 启动失败会终止装配并清理资源，可选 Store 的失败记录在 `degraded_stores`。
+查找使用精确 Store 名，未知名称抛出 `KeyError`。
+
+探针接收指定 Store，返回布尔结果或抛出该适配器的异常。以 pgvector 为例，可传入
+`PgVectorStore.health_check` 验证目标表可读。健康快照只包括状态和错误类别，
+缺少探针时报告 `unknown`。可选 Store 启动失败时报告 `startup_failure`。
+
+重排模型适配器见 [Cohere Rerank](../vector-rerank-cohere/README.md)。
+
 ## 投影版本收敛
 
 检索门面 `KnowledgeBaseVectorService` 支持可选的 `projection_versions` resolver

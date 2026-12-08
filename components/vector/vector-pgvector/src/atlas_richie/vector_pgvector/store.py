@@ -324,6 +324,12 @@ class PgVectorStore:
             ).fetchone()
             return int(row[0])
 
+    def health_check(self) -> bool:
+        """Verify the configured table is readable, including when it is empty."""
+        with self._session() as conn:
+            conn.execute(f"SELECT 1 FROM {self._props.qualified_table} LIMIT 1")
+        return True
+
     # ── 检索 ────────────────────────────────────────────────────────
 
     def search(
