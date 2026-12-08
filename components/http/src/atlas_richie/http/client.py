@@ -211,7 +211,9 @@ class HttpClient:
         *,
         interceptors: Sequence[HttpInterceptor] = (),
         audit_sink: HttpAuditSink | None = None,
+        request_id_factory: Callable[[HttpRequest], str | None] | None = None,
     ) -> None:
+        self._request_id_factory = request_id_factory
         self._options = options or HttpClientOptions()
         self._client = _HttpxClientFactory.create_sync(self._options)
         self._closed = False
@@ -306,7 +308,7 @@ class HttpClient:
         for interceptor in reversed(interceptors):
             pipeline = _SyncInvocation(interceptor, pipeline)
         pipeline = _SyncInvocation(_AuditInterceptor(audit_sink), pipeline)
-        return _SyncInvocation(_RequestIdInterceptor(), pipeline)
+        return _SyncInvocation(_RequestIdInterceptor(self._request_id_factory), pipeline)
 
     def _execute_transport(self, request: HttpRequest) -> HttpResponse:
         def execute() -> HttpResponse:
@@ -372,7 +374,9 @@ class AsyncHttpClient:
         *,
         interceptors: Sequence[AsyncHttpInterceptor] = (),
         audit_sink: HttpAuditSink | None = None,
+        request_id_factory: Callable[[HttpRequest], str | None] | None = None,
     ) -> None:
+        self._request_id_factory = request_id_factory
         self._options = options or HttpClientOptions()
         self._client = _HttpxClientFactory.create_async(self._options)
         self._closed = False
@@ -470,7 +474,7 @@ class AsyncHttpClient:
         for interceptor in reversed(interceptors):
             pipeline = _AsyncInvocation(interceptor, pipeline)
         pipeline = _AsyncInvocation(_AsyncAuditInterceptor(audit_sink), pipeline)
-        return _AsyncInvocation(_AsyncRequestIdInterceptor(), pipeline)
+        return _AsyncInvocation(_AsyncRequestIdInterceptor(self._request_id_factory), pipeline)
 
     async def _execute_transport(self, request: HttpRequest) -> HttpResponse:
         async def execute() -> HttpResponse:

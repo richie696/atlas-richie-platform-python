@@ -125,7 +125,7 @@ class HttpAuditSink(Protocol):
         """
 
 
-class _RequestIdInterceptor:
+class _RequestIdProvider:
     """同步版本的 request-id 填充拦截器。
 
     English
@@ -133,13 +133,22 @@ class _RequestIdInterceptor:
     Sync `request-id` filling interceptor.
     """
 
+    def __init__(self, factory: Callable[[HttpRequest], str | None] | None = None):
+        self._factory = factory
+
+    def prepare(self, request: HttpRequest) -> HttpRequest:
+        if header_value(request.headers, "X-Request-Id") is not None:
+            return request
+        supplied = self._factory(request) if self._factory else None
+        return request.with_header("X-Request-Id", supplied or str(uuid4()))
+
+
+class _RequestIdInterceptor(_RequestIdProvider):
     def intercept(self, request: HttpRequest, proceed: SyncNext) -> HttpResponse:
-        if header_value(request.headers, "X-Request-Id") is None:
-            request = request.with_header("X-Request-Id", str(uuid4()))
-        return proceed(request)
+        return proceed(self.prepare(request))
 
 
-class _AsyncRequestIdInterceptor:
+class _AsyncRequestIdInterceptor(_RequestIdProvider):
     """异步版本的 request-id 填充拦截器。
 
     English
@@ -148,9 +157,7 @@ class _AsyncRequestIdInterceptor:
     """
 
     async def intercept(self, request: HttpRequest, proceed: AsyncNext) -> HttpResponse:
-        if header_value(request.headers, "X-Request-Id") is None:
-            request = request.with_header("X-Request-Id", str(uuid4()))
-        return await proceed(request)
+        return await proceed(self.prepare(request))
 
 
 class _AuditInterceptor:
