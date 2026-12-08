@@ -110,3 +110,4 @@ account has prefix-scoped access. The lifecycle case uses an existing bucket.
 | OBS | `cn-north-4` | Passed against an existing bucket |
 | TOS | `cn-shanghai` | Live bucket lifecycle verified 2026-12-03 (S3 endpoint `tos-s3-cn-shanghai.volces.com`) |
 | KS3 | `BEIJING`, `ks3-cn-beijing.ksyuncs.com` | Code complete per vendor docs (2026-12-08); no live bucket run — KS3 requires enterprise verification |
+| COS | 桶名含 APPID（`example-1234567890`），配置见上方「腾讯云 COS」章节 | Passed against an existing bucket (2026-12-02) |
