@@ -9,8 +9,7 @@
   支持把默认 schema 映射到租户 schema，无需改写语句。
 - **TABLE**：表名加租户后缀。
 
-自动 ORM 拦截（do_orm_execute）需要平台定义 ORM 模型，目前未定义，故交付
-显式可组合的助手 + 真实 PostgreSQL 跨租户隔离测试；自动拦截留待有模型时。
+SQLAlchemy Core 使用以下显式助手。列隔离 ORM 模型可使用 tenant_orm.TenantRow 与 TenantSession。
 """
 
 from __future__ import annotations
