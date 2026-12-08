@@ -1,0 +1,23 @@
+[build-system]
+requires = ["uv_build>=0.12,<0.13"]
+build-backend = "uv_build"
+
+[project]
+name = "atlas-richie-statemachine-config"
+version = "0.2.0"
+description = "JSON and YAML definition loader for Atlas Richie state machines."
+readme = "README.md"
+requires-python = ">=3.12"
+authors = [{name = "Atlas Richie"}]
+dependencies = ["atlas-richie-statemachine-core>=0.2.0,<0.3.0"]
+
+[project.optional-dependencies]
+yaml = ["PyYAML>=6.0,<7.0"]
+test = ["pytest>=8.0,<9.0"]
+
+[project.license]
+text = "Apache-2.0"
+
+[tool.uv.build-backend]
+module-name = "atlas_richie.statemachine_config"
+module-root = "src"

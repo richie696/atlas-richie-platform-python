@@ -1,8 +1,7 @@
 """关系库状态存储（对位 Java `StateDbPersistenceService` 的持久化语义）。
 
 Java 的默认路径是 DB 持久化 + 异步批量落库 + Redis 丢失后从 DB 恢复。这里
-交付同步版本：引擎本身是同步 callable 模型，存储随之同步；批量异步化是
-吞吐优化，不影响正确性，留待有真实负载时再加。
+保留同步存储入口，并提供可选的异步批量数据库投影。
 
 列名对位 Java Liquibase schema（state_machine / business_id / current_state /
 prev_state / curr_state / event_name / occurred_at / seq），另加
@@ -164,6 +163,46 @@ class SqlAlchemyStateStorage:
         with self._engine.begin() as connection:
             connection.execute(stmt)
 
+    def project_batch(self, records: list[StateHistory]) -> None:
+        """Project sequenced primary events, idempotently, in one replica transaction.
+
+        Writers acquire current-row locks in key order. Late events fill gaps in
+        history, but only a newer sequence may advance the current state.
+        """
+        grouped: dict[tuple[str, int], dict[int, StateHistory]] = {}
+        for row in records:
+            if type(row.seq) is not int or row.seq < 1:
+                raise ValueError("positive event sequence required")
+            events = grouped.setdefault((row.state_machine_name, row.business_id), {})
+            events.setdefault(row.seq, row)
+        with self._engine.begin() as connection:
+            for (machine, business), events in sorted(grouped.items()):
+                latest = events[max(events)]
+                stmt = self._upsert(self._current).values(
+                    state_machine=machine, business_id=business, current_state=latest.to_state,
+                    seq=latest.seq, updated_at=latest.create_time,
+                )
+                current = self._current.c
+                connection.execute(stmt.on_conflict_do_update(
+                    index_elements=[current.state_machine, current.business_id],
+                    set_={"seq": stmt.excluded.seq, "current_state": stmt.excluded.current_state,
+                          "updated_at": stmt.excluded.updated_at},
+                    where=current.seq.is_(None) | (current.seq < stmt.excluded.seq),
+                ))
+                history = self._history.c
+                persisted = set(connection.scalars(select(history.seq).where(
+                    history.state_machine == machine, history.business_id == business,
+                    history.seq.in_(events),
+                )))
+                rows = [
+                    dict(state_machine=machine, business_id=business, prev_state=row.from_state,
+                         curr_state=row.to_state, event_name=row.event, seq=row.seq, operator=row.operator,
+                         remark=row.remark, attributes=row.attributes, occurred_at=row.create_time)
+                    for seq, row in sorted(events.items()) if seq not in persisted
+                ]
+                if rows:
+                    connection.execute(insert(self._history), rows)
+
     def get_state_history(self, state_machine_name: str, business_id: int) -> list[StateHistory]:
         stmt = (
             select(self._history)
@@ -298,4 +337,6 @@ class ReplicatingStateStorage:
             _log.exception("replica delete_state failed; machine=%s", state_machine_name)
 
 
-__all__ = ["SqlAlchemyStateStorage", "ReplicatingStateStorage"]
+from .batch import BatchStateWriter
+
+__all__ = ["SqlAlchemyStateStorage", "ReplicatingStateStorage", "BatchStateWriter"]

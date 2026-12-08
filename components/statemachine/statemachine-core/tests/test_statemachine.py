@@ -9,7 +9,6 @@ history/event switches, failure-not-raise) and the agreed evaluation deviation
 from __future__ import annotations
 
 import pytest
-
 from atlas_richie.statemachine_core import (
     InMemoryStateStorage,
     State,
@@ -337,3 +336,36 @@ class TestModelHelpers:
         engine = StateMachineEngine()
         engine.register(_order_model())
         assert engine.fire("order", "PAY", 1).success is True
+
+
+def test_registry_changes_definitions_without_deleting_persisted_state():
+    order = _order_model()
+    engine = StateMachineEngine({"order": order, "secondary": StateMachineModel("secondary", "A")})
+    assert engine.fire("order", "PAY", 1).success
+    assert engine.get_names() == ("order", "secondary")
+    assert engine.remove("order") is order
+    assert engine.remove("order") is None
+    assert not engine.contains("order")
+    assert not engine.fire("order", "SHIP", 1).success
+    engine.register(order)
+    assert engine.get_current_state("order", 1) == "PAID"
+    engine.clear()
+    assert engine.get_names() == ()
+
+
+@pytest.mark.parametrize("allowed", [True, False])
+def test_slow_rule_evaluation_logs_without_altering_result(monkeypatch, caplog, allowed):
+    ticks = iter((0.0, 0.020))
+    monkeypatch.setattr("atlas_richie.statemachine_core.engine.monotonic", lambda: next(ticks))
+    order = _order_model()
+    order.transitions[0].condition = lambda context: allowed
+    engine = StateMachineEngine({"order": order}, execution_timeout_ms=10.0)
+
+    result = engine.fire("order", "PAY", 1)
+
+    assert result.success is allowed
+    assert engine.get_current_state("order", 1) == ("PAID" if allowed else "CREATED")
+    assert any(
+        "rule evaluation exceeded threshold" in record.message and "elapsed_ms=20.00" in record.message
+        for record in caplog.records
+    )

@@ -6,7 +6,7 @@ Java 的默认路径是 DB 持久化 + 异步批量落库 + Redis 丢失后从 D
 此前 Python 只有 Redis 存储。本包补上耐久层。
 
 依赖 `statemachine-core` + `sqlalchemy`（Core，无 ORM）。引擎是同步
-callable 模型，存储随之同步；异步批量是吞吐优化，留待真实负载。
+callable 模型。主存储同步提交，也可异步投影到关系库。
 
 ## 表结构
 
@@ -40,7 +40,18 @@ from atlas_richie.statemachine_core import StateMachineEngine
 from atlas_richie.statemachine_sqlalchemy import SqlAlchemyStateStorage
 
 storage = SqlAlchemyStateStorage("sqlite:///states.db")
-engine = StateMachineEngine(models, storage=storage, sequences=storage)
+engine = StateMachineEngine(models, storage=storage, sequence_allocator=storage)
 ```
 
 `SqlAlchemyStateStorage` 同时实现 `StateStorage` 与 `SequenceAllocator`。
+
+## 异步批量投影
+
+对已有权威主存储，使用 `with BatchStateWriter(replica) as writer`，在引擎启动时通过
+`engine.add_listener(writer.submit)` 订阅状态变更。多个引擎实例为同一业务键写入时应使用
+共享序号分配器。先停止生产，再关闭 writer。每个批次在一个数据库事务内投影，历史按
+状态机、业务 ID 和序号去重，迟到的旧事件只补历史。容量满时生产线程等待。
+
+`writer.flush(timeout=10)` 等待调用前入队的事件持久化。数据库故障时后台重试，
+超过等待时间向调用者报告 TimeoutError。队列驻留进程内，进程突然退出后需要从
+权威事件源重放尚未提交的事件。该投影消费状态变化事件，业务实体删除需显式同步。

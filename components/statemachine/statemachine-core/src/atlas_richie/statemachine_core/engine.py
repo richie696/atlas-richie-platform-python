@@ -16,8 +16,11 @@ allocation, history/event switches, and failure results instead of raised errors
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Callable
+from math import isfinite
+from time import monotonic
+from typing import Any
 
 from .model import (
     StateContext,
@@ -58,17 +61,35 @@ class StateMachineEngine:
         enable_events: bool = True,
         priority_based: bool = True,
         listeners: list[Callable[[StateChangedEvent], None]] | None = None,
+        execution_timeout_ms: float = 0,
     ) -> None:
+        if not isfinite(execution_timeout_ms) or execution_timeout_ms < 0:
+            raise ValueError("execution_timeout_ms must be finite and nonnegative")
         self._models: dict[str, StateMachineModel] = dict(models or {})
         self._storage = storage if storage is not None else InMemoryStateStorage()
         self._sequences = sequence_allocator if sequence_allocator is not None else InMemorySequenceAllocator()
         self._enable_history = enable_history
         self._enable_events = enable_events
         self._priority_based = priority_based
+        self._execution_timeout_ms = execution_timeout_ms
         self._listeners: list[Callable[[StateChangedEvent], None]] = list(listeners or [])
 
     def register(self, model: StateMachineModel) -> None:
         self._models[model.name] = model
+
+    def remove(self, name: str) -> StateMachineModel | None:
+        """Unregister a definition and return it, leaving persisted state intact."""
+        return self._models.pop(name, None)
+
+    def contains(self, name: str) -> bool:
+        return name in self._models
+
+    def get_names(self) -> tuple[str, ...]:
+        return tuple(self._models)
+
+    def clear(self) -> None:
+        """Unregister all definitions."""
+        self._models.clear()
 
     def add_listener(self, listener: Callable[[StateChangedEvent], None]) -> None:
         self._listeners.append(listener)
@@ -112,6 +133,7 @@ class StateMachineEngine:
             )
 
             applied: Transition | None = None
+            started = monotonic() if self._execution_timeout_ms else None
             for transition in ordered:
                 if transition.condition is not None:
                     try:
@@ -143,6 +165,15 @@ class StateMachineEngine:
                 applied = transition
                 break
 
+            if started is not None:
+                elapsed_ms = (monotonic() - started) * 1000
+                if elapsed_ms > self._execution_timeout_ms:
+                    _log.warning(
+                        "state machine rule evaluation exceeded threshold; machine=%s elapsed_ms=%.2f threshold_ms=%.2f",
+                        state_machine_name,
+                        elapsed_ms,
+                        self._execution_timeout_ms,
+                    )
             if applied is None:
                 return StateTransitionResult.failure("状态转换失败")
 

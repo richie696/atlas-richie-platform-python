@@ -325,3 +325,40 @@ class TestAgainstPostgres:
         for thread in threads:
             thread.join(15)
         assert sorted(results) == list(range(1, 41))
+
+    def test_concurrent_batch_writers_keep_latest_state_and_all_sequences(self, pg_storage):
+        from concurrent.futures import ThreadPoolExecutor
+        from atlas_richie.statemachine_core import StateHistory
+
+        events = [StateHistory("batch", 3, None, str(i), "change", i) for i in range(1, 301)]
+        with ThreadPoolExecutor(3) as pool:
+            list(pool.map(pg_storage.project_batch, [events[200:], events[:250], events[50:]]))
+        assert pg_storage.get_current_state("batch", 3) == "300"
+        assert sorted(h.seq for h in pg_storage.get_state_history("batch", 3)) == list(range(1, 301))
+
+
+def test_batch_listener_retries_an_ambiguous_commit_and_snapshots_context(storage, monkeypatch):
+    from atlas_richie.statemachine_core.engine import StateChangedEvent
+    from atlas_richie.statemachine_sqlalchemy import BatchStateWriter
+    project = storage.project_batch
+    attempts = 0
+
+    def uncertain(batch):
+        nonlocal attempts
+        attempts += 1
+        project(batch)
+        if attempts == 1:
+            raise ConnectionError("commit response lost")
+
+    monkeypatch.setattr(storage, "project_batch", uncertain)
+    with BatchStateWriter(storage, batch_size=2, capacity=4, interval=.02) as writer:
+        ctx = _context(1, nested=["initial"])
+        change = StateChangedEvent("order", 1, "GO", ctx)
+        writer.submit(change)
+        ctx.attributes["nested"].append("later")
+        writer.flush()
+        assert len(storage.get_state_history("order", 1)) == 1
+        assert storage.get_state_history("order", 1)[0].attributes["nested"] == ["initial"]
+    assert attempts == 2
+    with pytest.raises(RuntimeError, match="closing"):
+        writer.submit(change)

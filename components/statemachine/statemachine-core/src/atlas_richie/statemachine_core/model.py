@@ -4,19 +4,20 @@ Ported from `cn.richie696.component.statemachine.{model,context,storage,engine}`
 (Java). Guards and actions are **callables**, not expression strings: the Java
 side evaluates SpEL, and substituting an expression language would either add a
 dependency or introduce an injection surface. Callers inject Python predicates
-and actions instead, so definitions are code/dataclasses rather than YAML.
+and actions. The separate statemachine-config adapter loads JSON/YAML definitions.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Any, Callable
+from typing import Any
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 class StateType(StrEnum):

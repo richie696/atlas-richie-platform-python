@@ -43,10 +43,18 @@ This port instead:
 That is equivalent to easy-rules with `skipOnFirstAppliedRule=true`, the common
 configuration. The other skip modes and the priority threshold are not exposed.
 
-Guards and actions are **injected callables**, not expression strings. Substituting
-an expression language would either add a dependency or create an injection
-surface; `eval` is deliberately not used. The consequence is that definitions are
-code/dataclasses — the Java YAML-driven definition loader is **not** ported.
+Guards and actions are application-supplied callables. Use
+[`atlas-richie-statemachine-config`](../statemachine-config/README.md) to load YAML
+or JSON definitions and bind callback names to those callables.
+
+`register(model)` adds or replaces a definition. Use `contains(name)` and
+`get_names()` to inspect it, and `remove(name)` or `clear()` to unregister
+definitions while retaining stored states and histories.
+
+Set `execution_timeout_ms` to log rule evaluation that exceeds a latency
+threshold. The measurement covers guard and action execution before storage writes.
+The threshold defaults to zero, which disables monitoring. A slow evaluation
+returns its usual result.
 
 ## Semantics preserved from Java
 
@@ -69,9 +77,8 @@ reference implementations. They are not durable and not shared across instances:
 a multi-instance deployment must inject a shared store and a shared sequence
 allocator (Java uses Redis INCR), otherwise states diverge and sequences collide.
 
-Not ported: `RedisStateStorage`, `StateDbPersistenceService`,
-`AsyncThreadStorageManager`, `StateSyncStreamConsumer`, `StateCleanupScheduler`,
-the YAML config loader, and Spring auto-configuration — roughly 2900 lines of
-infrastructure around a ~1500-line engine.
+Durable adapters are available in [statemachine-redis](../statemachine-redis/README.md)
+and [statemachine-sqlalchemy](../statemachine-sqlalchemy/README.md).
+
 
 `can_fire` is a **structural** reachability check; it does not evaluate guards.
