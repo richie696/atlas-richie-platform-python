@@ -7,7 +7,7 @@ build-backend = "uv_build"
 [project]
 name = "atlas-richie-concurrency-core"
 version = "0.2.0"
-description = "Pure concurrency algorithms: synchronous retry with capped exponential backoff and jitter, debouncer, and named registries. Zero dependencies."
+description = "Asyncio structured concurrency, synchronous retry with capped backoff and jitter, debouncing, and named registries. Zero dependencies."
 readme = "README.md"
 requires-python = ">=3.12"
 authors = [

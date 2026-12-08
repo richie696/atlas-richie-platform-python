@@ -1,4 +1,4 @@
-"""纯并发算法：同步重试、去抖、命名注册表。零第三方依赖。
+"""并发工具：同步重试、去抖、命名注册表和 asyncio 结构化并发。零第三方依赖。
 
 对位 Java `atlas-richie-concurrency` 的可移植子集。不移植 JVM 特有的
 DynamicExecutor resize / VirtualThreadFactory / StructuredTaskScope。
@@ -11,6 +11,8 @@ import threading
 import time
 from datetime import timedelta
 from typing import Callable, Generic, TypeVar
+
+from .structured import gather_all, gather_batched, race, with_deadline
 
 T = TypeVar("T")
 
@@ -250,4 +252,7 @@ class NamedRegistry(Generic[T]):
             self._items.clear()
 
 
-__all__ = ["Retryer", "RetryExhaustedError", "Debouncer", "NamedRegistry"]
+__all__ = [
+    "Debouncer", "NamedRegistry", "RetryExhaustedError", "Retryer",
+    "gather_all", "gather_batched", "race", "with_deadline",
+]
