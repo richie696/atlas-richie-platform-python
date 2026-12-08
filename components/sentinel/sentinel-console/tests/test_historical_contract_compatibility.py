@@ -110,6 +110,75 @@ def test_unapproved_contract_mutations_are_rejected(mutation):
         _assert_historical_operation_compatible(previous, current, _PATH, "post")
 
 
+# Recovered freezes predate three additive 401 examples and two editorial
+# clarifications. Apply the exact deltas to an archive copy; compare every
+# resulting field (including the examples) with the current operation.
+_ANONYMOUS_EXAMPLES = {
+    ("0.9.0", "readRuleBindingObservedStates"): (
+        "anonymous-reader-rejected",
+        "匿名会话不能读取规则绑定状态",
+        "rule-binding-state-anonymous",
+    ),
+    ("0.9.0", "readRuleLoadObservations"): (
+        "anonymous-reader-rejected",
+        "匿名会话不能读取实例规则加载状态",
+        "rule-load-observation-anonymous",
+    ),
+    ("0.16.0", "readRuleLoadObservationHistory"): (
+        "anonymous-history-reader-rejected",
+        "匿名会话不能读取历史进程加载观察",
+        "rule-load-history-anonymous",
+    ),
+}
+_HOST_IDEMPOTENCY_RULE = {
+    "putHostAssociation": "replay is bound to the original account, browser session and exact command fingerprint.",
+    "deleteHostAssociation": "successful deletion is replayable and durably audited.",
+}
+
+
+def _with_historical_editorial_changes(version, operation):
+    operation_id = operation["operationId"]
+    if version in {"0.15.0", "0.16.0"} and operation_id in _HOST_IDEMPOTENCY_RULE:
+        expected = copy.deepcopy(operation)
+        rules = expected["x-semantic-rules"]
+        suffix = _HOST_IDEMPOTENCY_RULE[operation_id]
+        index = rules.index(f"Idempotency-Key must match requestKey; {suffix}")
+        rules[index] = (
+            f"The Idempotency-Key header equals the body requestKey; {suffix}"
+        )
+        return expected
+
+    example = _ANONYMOUS_EXAMPLES.get((version, operation_id))
+    if example is None:
+        return operation
+    name, summary, request_id = example
+    query = {"environmentId": "prod", "appId": "orders", "page": 1, "pageSize": 20}
+    if operation_id == "readRuleLoadObservationHistory":
+        query["bindingId"] = "orders-flow"
+    error = {"error": {"code": "unauthenticated", "requestId": request_id}}
+    expected = copy.deepcopy(operation)
+    for parameter in expected["parameters"]:
+        if parameter["name"] in query:
+            assert name not in parameter["examples"]
+            parameter["examples"][name] = {
+                "summary": summary,
+                "value": query[parameter["name"]],
+            }
+    media = expected["responses"]["401"]["content"]["application/json"]
+    assert "examples" not in media
+    media["examples"] = {name: {"summary": summary, "value": error}}
+    expected["x-contract-examples"].append(
+        {
+            "name": name,
+            "summary": summary,
+            "kind": "negative",
+            "request": {"queryParameters": query},
+            "response": {"status": 401, "body": error},
+        }
+    )
+    return expected
+
+
 @pytest.mark.parametrize(
     "version",
     _declared_archive_versions(),
@@ -122,11 +191,15 @@ def test_every_available_archive_preserves_its_declared_operations(version):
         "兼容门禁必须因归档缺失而失败，不得静默降低兼容保证"
     )
     previous = json.loads(archive.read_text())
+    assert previous["info"]["version"] == version
     current = json.loads((_DIRECTORY / "console-api.openapi.json").read_text())
     for path, methods in previous["paths"].items():
         for method, operation in methods.items():
             _assert_historical_operation_compatible(
-                operation, current["paths"][path][method], path, method
+                _with_historical_editorial_changes(version, operation),
+                current["paths"][path][method],
+                path,
+                method,
             )
 
 

@@ -16,8 +16,7 @@
 
 - **per-rule CircuitBreaker 实例** (``rule_id`` → CB)
 - **状态机非法迁移由 M0 CircuitBreaker 保证**(抛 ``ResilienceError``)
-- **强制管理 API** 同步方法 ``force_open`` / ``force_close`` /
-  ``force_reset``(M2.2 占位,M5.1 Dashboard 触发)
+- 同步方法 ``force_reset(rule_id)`` 重置指定规则的熔断器。
 - **不**读 httpcore / 私有 API,只跟 ``primitives.CircuitBreaker``
   公共接口打交道
 
@@ -39,8 +38,7 @@ Design points:
 - **per-rule CircuitBreaker instance** (rule_id → CB).
 - **Illegal state transitions guaranteed by M0 CircuitBreaker** (raises
   ``ResilienceError``).
-- **Admin API** sync methods ``force_open`` / ``force_close`` /
-  ``force_reset`` (M2.2 placeholder; M5.1 Dashboard triggers).
+- Synchronous ``force_reset(rule_id)`` resets the breaker for one rule.
 - **No** httpcore / private API usage; only public
   ``primitives.CircuitBreaker`` interface."""
 
@@ -212,20 +210,9 @@ class DegradeSlot(Slot):
         ----
         重置指定 rule 的断路器(回到 CLOSED + 清零)。
 
-        强制 open / close 在 M0 ``CircuitBreaker`` API 上**不**支持
-        (状态机非法迁移抛错);M5.1 Dashboard 通过 CircuitBreaker
-        内部 API 补充 force_open / force_close 之前,只能 reset。
-
         English
         --------
-        Reset the named rule's breaker (back to CLOSED + zero
-        counters).
-
-        Force open / close is **not** supported on M0
-        ``CircuitBreaker`` (state machine rejects illegal
-        transitions); M5.1 Dashboard will add proper force_open /
-        force_close via internal API; until then, only ``reset`` is
-        available.
+        Reset the named rule's breaker and its counters.
         """
         cb = self._breakers.get(rule_id)
         if cb is None:

@@ -168,8 +168,7 @@ Dashboard 的表单草稿与配置中心的规则 JSON **不是同一层**，映
 | 参数例外 | `parameterExceptions` | 仅 ParamFlow |
 
 映射表的**键**是代码常量（`features/rules/model/ruleDraft.ts` 的 `RuleDraft` 判别联合），
-不是运行期拼出来的字符串。网关负责把 `RuleDraft` 转成对应后端的配置结构，
-**页面不知道后端 schema**——这是「将来接 Nacos 与 Consul 双适配器」的前提。
+不是运行期拼出来的字符串。浏览器向 Console 提交规则候选。Console 根据 binding 的 profile 编码规则，再由启用的 Nacos 或 Consul 适配器访问配置中心。
 
 ## 3. 完整快照发布状态（冻结项 2）
 
@@ -423,9 +422,9 @@ rejection reason，不伪装成可盲目重试的 HTTP `422`。
 
 `POST /rulesets/{bindingId}/diff` 仅做非持久化比较，不构成 publish validation。请求 path/body binding、profile、kind 与当前快照必须精确一致，且 `baseVersionId`、`baseChecksum`、`sourceRevision` 必须仍匹配；基线变化或候选引用未知记录返回 409。`recordId: null` 表示新增，已知 identity 的规则值变化表示替换，候选省略基线 identity 表示删除。所有候选值先按五类 Sentinel typed rule 进行严格字段与领域校验；不接受未知字段。`candidateChecksum` 由服务端对已校验候选规则按输入顺序构造紧凑 UTF-8 JSON（对象键排序、禁止非有限数值）后计算 SHA-256，并以 `sha256:<lowercase hex>` 返回；客户端只将它作为 opaque 值保存/回传，不自行重算。该 digest 只标识本 Console 的规范化候选，不代表 Nacos/Consul codec 可写或可发布。
 
-`sentinel-source-nacos` 的纯 `encode_rule_snapshot` 面向 Sentinel Python runtime `RuleSnapshot`，不等同于 Console 五类规则 API 的 profile codec。Console 现有共享 camel-case `rule_value_fields` 投影与 `SentinelRuleVersionJsonEncoder`，可将 immutable `RuleSetVersion` 编成不含 Console identity wrapper 的同类规则 JSON array；当前证据仅证明本地类型到 wire 字段的映射，不证明 Java SDK/RuleSource 解码兼容。Console `validate` route 已增加，但 production 尚未装配 profile validator/持久 validation receipt authority；Nacos conditional publish/read-back 与编码器到 provider worker 的 composition 尚未实现，不得将未装配状态宣称为 publishable 或接受 freeze/publish。
+Python Runtime 的 `sentinel-source-nacos` 使用 `encode_rule_snapshot` 编码本地 `RuleSnapshot`。Console 发布路径由 `SentinelRuleVersionJsonEncoder` 编码已冻结的 `RuleSetVersion`。启用发布的部署须配置规则命令密钥环、目标授权、允许发布的 provider 和 profile。worker 从 SQL outbox 领取任务，按冻结目标路由到 Nacos 或 Consul，执行条件写入并精确读回。显式启用 managed 发布的 binding 使用 Managed Rule Publication Envelope V1，其余 binding 保留 profile 对应的原生规则数组。实例是否已加载该版本另由 Runtime 上报。部署参数见 [Console 发布配置](../../sentinel-console/README.md)。
 
-`POST /rulesets/{bindingId}/validate` 的 Python route 已拆为三个显式职责：`RuleSetSnapshotReader` 读取当前完整规则快照，`RuleCandidateProfileValidator` 对当前 binding/profile 做纯语义校验，`RuleValidationReceiptWriter` 在响应前持久化不可变 receipt。`SqlAlchemyRuleValidationReceiptStore` 实现 receipt reader/writer；receipt 与 `rules.validate` 审计行同事务提交，只存 candidate checksum、有限 issue code/字段路径、actor/request identity，不存规则正文或配置凭证。无 snapshot/profile validator/receipt writer 时安全返回 503，候选 baseline 过期返回 409。当前尚无 production provider profile validator 或 production startup composition，因此 route 存在和 SQLite migration 测试都不表示 Nacos/Consul 候选可发布；freeze 必须从持久化 receipt authority 再读取并核对 exact candidate。
+`POST /rulesets/{bindingId}/validate` 读取当前快照，再按 binding 的 profile 校验候选。SQL 启动路径注册 Python、Java、Go、Rust 校验器，各 profile 的可用规则类型由其校验器决定。`SqlAlchemyRuleValidationReceiptStore` 在同一事务内保存 validation receipt 和 `rules.validate` 审计记录，仅记录候选 checksum、有限的 issue code 与字段路径、操作者和请求标识。规则正文和配置凭证留在各自的数据边界。缺少快照读取或校验、回执依赖时返回 503，候选基线过期返回 409。冻结版本时服务端重新读取持久化回执并核对候选标识与 checksum。
 
 账号接口错误矩阵按当前 Python 路由实际可达分支冻结：`listAccounts`、`readAccount` 与 `readAccountOperation` 为 `invalid_request`、`unauthenticated`、`forbidden`、`service_unavailable`；`mutateAccount` 另允许 `csrf_failed` 与 `idempotency_conflict`。账号路由当前没有 rate-limit 分支，因此不得在这些 operation 上声明 `rate_limited`；操作查询的未知 requestKey 是安全的 `not-found` 操作观察值，不是 HTTP `not_found`。V1 账号命令在单个 HTTP 请求内同步完成，成功 HTTP 响应仅返回最终 `completed` 或 `rejected` 回执；UI 的 `pending` 表示 HTTP 请求仍在途，不是账号 wire 回执。若响应丢失，客户端保持 `result-unknown` 并通过 operation lookup 核查最终回执；lookup 可返回 `not-found`、`completed` 或 `rejected`。
 账号从 `active` 变为 `disabled` 时，服务端必须在同一数据库事务内撤销该账号全部现有 session；重新启用账号不会恢复或重新签发旧 session，旧 Cookie 仍须重新认证。此持久状态迁移属于账号命令的完成语义，不由前端模拟。

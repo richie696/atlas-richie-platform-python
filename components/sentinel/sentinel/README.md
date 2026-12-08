@@ -50,5 +50,32 @@ from atlas_richie.sentinel.errors import (
 )
 ```
 
+## Circuit breaker
+
+Use one breaker instance per backend or operation. Synchronous workers and
+async callers can share the instance and its half-open probe budget.
+
+```python
+from atlas_richie.sentinel.primitives import CircuitBreaker, CircuitBreakerConfig
+
+breaker = CircuitBreaker(CircuitBreakerConfig(window_duration=10.0, minimum_calls=20))
+
+def read_catalog(fetch, cached_catalog):
+    return breaker.execute(fetch, fallback=cached_catalog)
+```
+
+`execute(task)` returns the task result or raises the original exception.
+With a fallback value (including `None`), rejection or a task exception returns
+that value. Process-control exceptions such as `KeyboardInterrupt` propagate.
+Use `await breaker.call(async_task)` for an async operation.
+
+By default the failure rate uses the latest `sliding_window_size` completions.
+Setting `window_duration` uses every completion in the preceding interval,
+including the exact lower boundary. Memory in this mode scales with the number
+of completions in one interval. The consecutive-failure threshold operates
+independently. `force_open()` rejects new work immediately and starts a fresh
+cooldown. In-flight work finishes for its caller; only completions from the
+current breaker generation can affect recovery through `execute` or `call`.
+
 License: Apache-2.0. See `components/sentinel/docs/design/系统架构与总体设计.md`
 for the full design.

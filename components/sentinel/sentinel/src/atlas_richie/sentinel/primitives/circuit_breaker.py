@@ -1,7 +1,7 @@
 """基于滑动窗口的熔断器。
 ----
-`CircuitBreaker` 通过跟踪最近 `sliding_window_size` 次调用的成败
-以及连续失败次数，决定是否从 `CLOSED` 转到 `OPEN` 状态。
+`CircuitBreaker` 根据窗口内失败率或连续失败次数从 `CLOSED` 转到 `OPEN`。
+默认统计最近 `sliding_window_size` 次完成的调用；设置 `window_duration` 可按秒统计。
 
 状态机：
 
@@ -26,6 +26,9 @@ it transitions to `OPEN` when either `failure_threshold` consecutive
 failures accumulate, or the window's failure rate meets
 `failure_rate_threshold` (only after `minimum_calls` samples).
 
+An optional `window_duration` counts all outcomes completed within the
+specified number of seconds instead of counting the latest calls.
+
 State machine:
 
 - `CLOSED` — pass through. `record_failure` increments the consecutive
@@ -43,13 +46,19 @@ State machine:
 from __future__ import annotations
 
 from collections import deque
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Any, Deque
+from math import isfinite
+from threading import Lock
+from typing import Any, Deque, overload
 
-from .clock import Clock, SystemClock
 from ..errors import CircuitOpen
+from .clock import Clock, SystemClock
+
+
+_NO_FALLBACK = object()
 
 
 class CircuitState(StrEnum):
@@ -75,9 +84,10 @@ class CircuitBreakerConfig:
 
     - `failure_threshold`：连续失败多少次后直接跳闸。
     - `failure_rate_threshold`：`[0.0, 1.0]` 区间内的失败率阈值，基于
-      最近 `sliding_window_size` 次结果计算；只有累计样本数
+      当前统计窗口计算；只有窗口内样本数
       不少于 `minimum_calls` 时才生效。
-    - `sliding_window_size`：滑动窗口容量。
+    - `sliding_window_size`：默认计数窗口容量。
+    - `window_duration`：指定正秒数后，失败率使用这段时间的所有完成样本。
     - `minimum_calls`：启用失败率判定的最小样本数；不足时仅靠
       `failure_threshold` 判定。
     - `open_duration`：进入 `OPEN` 状态后，自动迁移到 `HALF_OPEN`
@@ -89,8 +99,9 @@ class CircuitBreakerConfig:
     Configuration for `CircuitBreaker`.
 
     `failure_rate_threshold` is a number in `[0.0, 1.0]` evaluated against
-    the most recent `sliding_window_size` outcomes. It is only applied once
-    `minimum_calls` outcomes have been recorded; below that threshold the
+    outcomes in the selected window. It is only applied once
+    `minimum_calls` outcomes have been recorded in the selected window.
+    Set `window_duration` (seconds) for time-based sampling. Below the minimum the
     breaker relies solely on `failure_threshold` (consecutive failures).
     """
 
@@ -100,8 +111,13 @@ class CircuitBreakerConfig:
     minimum_calls: int = 10
     open_duration: float = 30.0
     half_open_max_calls: int = 1
+    window_duration: float | None = None
 
     def __post_init__(self) -> None:
+        if self.window_duration is not None and (
+            not isfinite(self.window_duration) or self.window_duration <= 0
+        ):
+            raise ValueError("window_duration must be positive and finite")
         if self.failure_threshold < 1:
             raise ValueError("CircuitBreakerConfig.failure_threshold must be >= 1")
         if not 0.0 <= self.failure_rate_threshold <= 1.0:
@@ -149,6 +165,30 @@ class _SlidingWindow:
         return self.failures() / len(self.outcomes)
 
 
+class _TimeWindow:
+    """Exact completion-time window, using the same monotonic clock as recovery."""
+
+    def __init__(self, duration: float, clock: Clock) -> None:
+        self.duration = duration
+        self.clock = clock
+        self.successes: deque[float] = deque()
+        self.errors: deque[float] = deque()
+
+    def record(self, success: bool) -> None:
+        now = self.clock.now()
+        cutoff = now - self.duration
+        for timestamps in (self.successes, self.errors):
+            while timestamps and timestamps[0] < cutoff:
+                timestamps.popleft()
+        (self.successes if success else self.errors).append(now)
+
+    def calls(self) -> int:
+        return len(self.successes) + len(self.errors)
+
+    def failure_rate(self) -> float:
+        return len(self.errors) / self.calls()
+
+
 class CircuitBreaker:
     """中文
     ----
@@ -162,9 +202,11 @@ class CircuitBreaker:
     def __init__(self, config: CircuitBreakerConfig, clock: Clock = SystemClock()) -> None:
         self._config = config
         self._clock = clock
+        self._lock = Lock()
+        self._generation = 0
         self._state: CircuitState = CircuitState.CLOSED
         self._consecutive_failures = 0
-        self._window = _SlidingWindow(capacity=config.sliding_window_size)
+        self._window = self._new_window()
         self._opened_at: float | None = None
         self._half_open_in_flight = 0
         self._half_open_successes = 0
@@ -179,8 +221,9 @@ class CircuitBreaker:
         --------
         The state after reconciling any elapsed `open_duration`.
         """
-        self._maybe_close()
-        return self._state
+        with self._lock:
+            self._maybe_close()
+            return self._state
 
     @property
     def config(self) -> CircuitBreakerConfig:
@@ -195,9 +238,19 @@ class CircuitBreaker:
         --------
         Force the breaker back to `CLOSED`, dropping all recorded outcomes.
         """
+        with self._lock:
+            self._reset()
+
+    def _new_window(self) -> _SlidingWindow | _TimeWindow:
+        if self._config.window_duration is None:
+            return _SlidingWindow(capacity=self._config.sliding_window_size)
+        return _TimeWindow(self._config.window_duration, self._clock)
+
+    def _reset(self) -> None:
+        self._generation += 1
         self._state = CircuitState.CLOSED
         self._consecutive_failures = 0
-        self._window = _SlidingWindow(capacity=self._config.sliding_window_size)
+        self._window = self._new_window()
         self._opened_at = None
         self._half_open_in_flight = 0
         self._half_open_successes = 0
@@ -228,6 +281,10 @@ class CircuitBreaker:
         --------
         Reserve a slot for one call. Returns `False` if the call must be rejected.
         """
+        with self._lock:
+            return self._allow()
+
+    def _allow(self) -> bool:
         self._maybe_close()
         if self._state is CircuitState.CLOSED:
             return True
@@ -240,26 +297,35 @@ class CircuitBreaker:
         return True
 
     def record_success(self) -> None:
-        self._maybe_close()
-        self._consecutive_failures = 0
-        if self._state is CircuitState.HALF_OPEN:
-            self._half_open_successes += 1
-            if self._half_open_successes >= self._config.half_open_max_calls:
-                self.reset()
-            return
-        self._window.record(True)
+        with self._lock:
+            self._record(True)
 
     def record_failure(self) -> None:
+        with self._lock:
+            self._record(False)
+
+    def _record(self, success: bool) -> None:
         self._maybe_close()
-        self._consecutive_failures += 1
+        self._consecutive_failures = 0 if success else self._consecutive_failures + 1
         if self._state is CircuitState.HALF_OPEN:
-            self._open_again()
+            if not success:
+                self._open_again()
+            else:
+                self._half_open_successes += 1
+                if self._half_open_successes >= self._config.half_open_max_calls:
+                    self._reset()
             return
-        self._window.record(False)
-        if self._should_open():
+        self._window.record(success)
+        if not success and self._should_open():
+            self._open_again()
+
+    def force_open(self) -> None:
+        """Open immediately and start a fresh recovery interval."""
+        with self._lock:
             self._open_again()
 
     def _open_again(self) -> None:
+        self._generation += 1
         self._state = CircuitState.OPEN
         self._opened_at = self._clock.now()
 
@@ -268,6 +334,43 @@ class CircuitBreaker:
             return 0.0
         elapsed = self._clock.now() - self._opened_at
         return max(0.0, self._config.open_duration - elapsed)
+
+    @contextmanager
+    def _invocation(self) -> Iterator[None]:
+        with self._lock:
+            if not self._allow():
+                raise CircuitOpen(
+                    f"circuit breaker is {self._state.value}",
+                    retry_after=self._retry_after(),
+                )
+            generation = self._generation
+        success = False
+        try:
+            yield
+            success = True
+        finally:
+            # A late result from before a trip/reset cannot complete a new probe.
+            with self._lock:
+                if generation == self._generation:
+                    self._record(success)
+
+    @overload
+    def execute[T](self, task: Callable[[], T]) -> T: ...
+
+    @overload
+    def execute[T, F](self, task: Callable[[], T], fallback: F) -> T | F: ...
+
+    def execute(self, task: Callable[[], Any], fallback: Any = _NO_FALLBACK) -> Any:
+        """Run a synchronous task; optional fallback covers rejection or task error."""
+        if not callable(task):
+            raise TypeError("CircuitBreaker.execute requires a callable")
+        try:
+            with self._invocation():
+                return task()
+        except Exception:
+            if fallback is _NO_FALLBACK:
+                raise
+            return fallback
 
     async def call(self, op: Callable[[], Awaitable[Any]]) -> Any:
         """中文
@@ -303,16 +406,5 @@ class CircuitBreaker:
         """
         if not callable(op):
             raise TypeError("CircuitBreaker.call requires an awaitable callable")
-        if not self.allow():
-            raise CircuitOpen(
-                f"circuit breaker is {self._state.value}",
-                retry_after=self._retry_after(),
-            )
-        try:
-            result = await op()
-        except BaseException:
-            self.record_failure()
-            raise
-        else:
-            self.record_success()
-            return result
+        with self._invocation():
+            return await op()
