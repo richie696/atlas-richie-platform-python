@@ -1,9 +1,4 @@
 """Message, context, publish-result and dead-letter models.
-
-Semantics follow the Java `atlas-richie-redis-streammq` beans. This is a
-Python-native implementation, not a line-by-line port: the Java module is 8453
-lines built on Reactor, and its monitoring/tracing/control-bus plumbing is out of
-scope here.
 """
 
 from __future__ import annotations
@@ -45,6 +40,8 @@ class StreamMessage:
     message_type: str | None = None
     business_id: str | None = None
     priority: str | None = None
+    trace_context: dict[str, str] = field(default_factory=dict)
+    decode_error: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

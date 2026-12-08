@@ -100,6 +100,16 @@ class StreamConsumer:
             self._stats.absorb(result)
         return result
 
+    def _dispatch(self, message: StreamMessage) -> None:
+        if message.decode_error:
+            raise ValueError(message.decode_error)
+        tracing = getattr(self._bus, "tracing", None)
+        if tracing is None:
+            self._handler(message)
+        else:
+            with tracing.consumer(message):
+                self._handler(message)
+
     def _handle_one(self, message: StreamMessage, deliveries: int, outcome: dict[str, int]) -> None:
         config = self._config
         context = EventContext(config.stream_key, config.group, message.id)
@@ -114,12 +124,12 @@ class StreamConsumer:
             key = None
 
         try:
-            self._handler(message)
+            self._dispatch(message)
         except Exception as error:  # noqa: BLE001 — handler is caller code
             if config.error_strategy is ErrorStrategy.RETRY:
                 # Java：立即进程内重试一次；成功则正常确认，失败留待下次投递。
                 try:
-                    self._handler(message)
+                    self._dispatch(message)
                 except Exception:  # noqa: BLE001
                     if key is not None:
                         self._guard.release(key)

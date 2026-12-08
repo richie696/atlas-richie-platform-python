@@ -1,11 +1,10 @@
 """Redis Streams message bus: idempotent consumption, consumer groups, retry-to-DLQ.
-
-A Python-native implementation of the Java module's semantics, not a line-by-line
-port. Monitoring, tracing and the Reactor control bus are out of scope.
 """
 
 import importlib.metadata
 
+from .monitor import StreamMonitor, StreamTracing
+from .wire import WireFormat
 from .bus import DEFAULT_MAX_LEN, RedisStreamBus, dead_letter_streams
 from .cleanup import CleanupReport, StreamCleanup, default_holder_id
 from .consumer import ConsumerStats, PollOutcome, StreamConsumer
@@ -45,6 +44,9 @@ __all__ = [
     "StreamConsumer",
     "ConsumerStats",
     "StreamMessage",
+    "WireFormat",
+    "StreamMonitor",
+    "StreamTracing",
     "__version__",
     "dead_letter_streams",
 ]

@@ -3,10 +3,7 @@
 Redis Streams message bus: publish, consumer groups, idempotent consumption,
 retry-to-dead-letter and backlog inspection.
 
-This is a **Python-native implementation of the Java module's semantics**, not a
-line-by-line port. The Java `atlas-richie-redis-streammq` is 8453 lines built on
-Reactor; its monitoring endpoints, metrics, tracing wrappers, control bus and
-cleanup scheduler are deliberately out of scope.
+The synchronous bus supports group inspection, publish metrics and optional OpenTelemetry tracing.
 
 Runtime dependency: `redis` only. It does **not** depend on `atlas-richie-cache-redis`
 — installing this package does not pull the cache facade.
@@ -73,7 +70,14 @@ message plus `error_type`, `error_message`, `stack_trace`, `retry_count`,
 - Stream trimming defaults to Redis' **approximate** `MAXLEN` (it removes whole
   radix nodes, so the cap is best-effort). Pass `approximate_trimming=False` for
   an exact cap.
-- No Reactor, no concurrency pool, no monitoring/tracing/control-bus surface.
+
+## Monitoring
+
+Use `bus.monitor.health()` for Redis reachability and round-trip latency,
+`bus.monitor.groups(stream)` for consumer counts, pending records and lag,
+and `bus.monitor.metrics()` for process-local publish counts, failures and total duration.
+Install the `tracing` extra and pass `tracing=StreamTracing(tracer)` to the bus
+to propagate W3C trace context from producers to consumers. Configure exporters in the application.
 
 ## Tests
 
@@ -81,3 +85,11 @@ Pure-logic tests (DLQ routing, idempotency including the outage path, publish
 failure results) run without Redis. Bus and consumer behaviour is tested against a
 real Redis and **skips cleanly** when none is reachable; point
 `ATLAS_RICHIE_STREAMMQ_REDIS_URL` at your instance.
+
+### Java 线格式
+
+与 Java 消费者共用流时，使用 `RedisStreamBus(client, wire_format="java")`。
+生产者发送与目标 Java DTO 对齐的 JSON 对象（如 StateSyncMessage 的 `syncKey`）。
+流条目只含 `data`，值为 Base64 编码的 UTF-8 JSON，业务对象位于 `payload`。
+`trace_context` 支持 traceparent、tracestate、traceId、spanId 与 sampled。
+消费者按条目自动识别两种格式。畸形 Java 消息进入已配置的消费错误处理流程。

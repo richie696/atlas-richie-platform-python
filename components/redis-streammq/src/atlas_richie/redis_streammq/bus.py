@@ -1,21 +1,15 @@
 """Redis Streams bus: publish, consumer groups, ack, backlog and dead-letter routing.
-
-Synchronous and explicit — the Java module's Reactor pipeline, monitoring
-endpoints, tracing wrappers and control bus are out of scope. DLQ key names and
-routing strategies match Java's `DeadLetterQueueUtil` exactly.
-
-Wire format: one stream entry per message with fields `body` (JSON), `type`,
-and optional `business_id` / `priority`.
 """
 
 from __future__ import annotations
 
-import json
 import logging
 import time
 import traceback
 from typing import Any
 
+from .monitor import StreamMonitor, StreamTracing
+from .wire import WireFormat, decode, encode
 from .model import (
     BacklogInfo,
     DeadLetterMessage,
@@ -56,7 +50,12 @@ class RedisStreamBus:
         *,
         default_max_len: int | None = DEFAULT_MAX_LEN,
         approximate_trimming: bool = True,
+        wire_format: WireFormat | str = WireFormat.NATIVE,
+        tracing: StreamTracing | None = None,
     ) -> None:
+        self.tracing = tracing
+        self.monitor = StreamMonitor(client)
+        self.wire_format = WireFormat(wire_format)
         self._client = client
         self._default_max_len = default_max_len
         self._approximate_trimming = approximate_trimming
@@ -73,16 +72,25 @@ class RedisStreamBus:
         business_id: str | None = None,
         priority: str | None = None,
         max_len: int | None = None,
+        trace_context: dict[str, str] | None = None,
     ) -> PublishResult:
+        start = time.perf_counter()
+        if self.tracing is None:
+            result = self._publish(stream, body, business_id, priority, max_len, trace_context)
+        else:
+            with self.tracing.producer(stream, trace_context) as (carrier, span):
+                result = self._publish(stream, body, business_id, priority, max_len, carrier)
+                if not result.success:
+                    from opentelemetry.trace import StatusCode
+                    span.set_status(StatusCode.ERROR, result.reason.value)
+        self.monitor.record_publish(result.success, time.perf_counter() - start)
+        return result
+
+    def _publish(self, stream, body, business_id, priority, max_len, trace_context) -> PublishResult:
         try:
-            payload = json.dumps(body, ensure_ascii=False)
+            fields = encode(self.wire_format, body, business_id, priority, trace_context)
         except (TypeError, ValueError) as error:
             return PublishResult.failed(PublishFailureReason.SERIALIZATION_ERROR, str(error))
-        fields = {"body": payload, "type": type(body).__name__}
-        if business_id is not None:
-            fields["business_id"] = business_id
-        if priority is not None:
-            fields["priority"] = priority
         limit = max_len if max_len is not None else self._default_max_len
         try:
             if limit is not None:
@@ -127,26 +135,8 @@ class RedisStreamBus:
             name = _text(stream_name)
             for record_id, fields in entries:
                 decoded = {_text(k): _text(v) for k, v in fields.items()}
-                messages.append(self._to_message(name, _text(record_id), decoded))
+                messages.append(decode(name, _text(record_id), decoded))
         return messages
-
-    @staticmethod
-    def _to_message(stream: str, record_id: str, fields: dict[str, str]) -> StreamMessage:
-        raw = fields.get("body")
-        body: Any = raw
-        if raw is not None:
-            try:
-                body = json.loads(raw)
-            except (TypeError, ValueError):
-                body = raw
-        return StreamMessage(
-            stream=stream,
-            id=record_id,
-            body=body,
-            message_type=fields.get("type"),
-            business_id=fields.get("business_id"),
-            priority=fields.get("priority"),
-        )
 
     def ack(self, stream: str, group: str, *record_ids: str) -> int:
         if not record_ids:
