@@ -8,6 +8,8 @@ surface. Provider adapters (S3/MinIO, OSS, COS, ...) live in separate packages.
 
 from __future__ import annotations
 
+import base64
+import binascii
 import threading
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -76,6 +78,34 @@ class ObjectStat:
     content_type: str | None = None
     last_modified: datetime | None = None
     metadata: dict[str, str] = field(default_factory=dict)
+    storage_class: str | None = None
+    checksums: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
+class DirectUploadRequest:
+    """Exact constraints for a single PUT. Checksums are Base64-encoded digests."""
+
+    key: str
+    expires_seconds: int = 900
+    content_length: int | None = None
+    content_type: str | None = None
+    checksum_crc32: str | None = None
+    checksum_sha256: str | None = None
+
+    def __post_init__(self) -> None:
+        if not self.key or self.expires_seconds <= 0:
+            raise ValueError("a key and positive expiration are required")
+        if self.content_length is not None and self.content_length < 0:
+            raise ValueError("content_length must be non-negative")
+        for encoded, size in ((self.checksum_crc32, 4), (self.checksum_sha256, 32)):
+            if encoded is not None:
+                try:
+                    digest = base64.b64decode(encoded, validate=True)
+                except (ValueError, binascii.Error) as error:
+                    raise ValueError("invalid Base64 checksum") from error
+                if len(digest) != size:
+                    raise ValueError("invalid checksum length")
 
 
 @dataclass(frozen=True, slots=True)
@@ -244,6 +274,7 @@ __all__ = [
     "BucketNotFoundError",
     "DirectDownloadPolicy",
     "DirectUploadPolicy",
+    "DirectUploadRequest",
     "DownloadResult",
     "ObjectListing",
     "ObjectNotFoundError",

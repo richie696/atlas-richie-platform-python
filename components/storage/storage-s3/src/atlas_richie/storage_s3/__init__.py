@@ -23,6 +23,7 @@ from atlas_richie.storage_core import (
     BucketNotFoundError,
     DirectDownloadPolicy,
     DirectUploadPolicy,
+    DirectUploadRequest,
     DownloadResult,
     ObjectListing,
     ObjectNotFoundError,
@@ -111,30 +112,32 @@ class S3StorageEngine:
         except ClientError as error:
             raise self._translate(error, bucket, key) from error
         payload = response["Body"].read()
-        stat = ObjectStat(
-            bucket=bucket,
-            key=key,
-            size=int(response.get("ContentLength", len(payload))),
-            etag=(response.get("ETag") or "").strip('"') or None,
-            content_type=response.get("ContentType"),
-            last_modified=response.get("LastModified"),
-            metadata=response.get("Metadata") or {},
-        )
+        stat = self._stat(bucket, key, response, fallback_size=len(payload))
         return DownloadResult(bucket=bucket, key=key, stream=io.BytesIO(payload), stat=stat)
 
-    def stat_object(self, bucket: str, key: str) -> ObjectStat:
+    def stat_object(self, bucket: str, key: str, *, include_checksums: bool = False) -> ObjectStat:
         try:
-            response = self._client.head_object(Bucket=bucket, Key=key)
+            response = self._client.head_object(
+                Bucket=bucket, Key=key, **({"ChecksumMode": "ENABLED"} if include_checksums else {})
+            )
         except ClientError as error:
             raise self._translate(error, bucket, key) from error
+        return self._stat(bucket, key, response)
+
+    @staticmethod
+    def _stat(bucket: str, key: str, response: dict[str, Any], *, fallback_size: int = 0) -> ObjectStat:
         return ObjectStat(
             bucket=bucket,
             key=key,
-            size=int(response.get("ContentLength", 0)),
+            size=int(response.get("ContentLength", fallback_size)),
             etag=(response.get("ETag") or "").strip('"') or None,
             content_type=response.get("ContentType"),
             last_modified=response.get("LastModified"),
             metadata=response.get("Metadata") or {},
+            storage_class=response.get("StorageClass"),
+            checksums={name: response[field] for name, field in
+                       (("crc32", "ChecksumCRC32"), ("sha256", "ChecksumSHA256"))
+                       if response.get(field)},
         )
 
     def delete_object(self, bucket: str, key: str) -> bool:
@@ -175,16 +178,31 @@ class S3StorageEngine:
     def presign_upload(
         self, bucket: str, key: str, *, expires_seconds: int = 900, content_type: str | None = None
     ) -> DirectUploadPolicy:
+        try:
+            request = DirectUploadRequest(key, expires_seconds, content_type=content_type)
+        except ValueError as error:
+            return DirectUploadPolicy.failure(str(error))
+        return self.issue_direct_upload_policy(bucket, request)
+
+    def issue_direct_upload_policy(self, bucket: str, request: DirectUploadRequest) -> DirectUploadPolicy:
+        key, expires_seconds = request.key, request.expires_seconds
         params: dict[str, Any] = {"Bucket": bucket, "Key": key}
-        if content_type:
-            params["ContentType"] = content_type
+        headers: dict[str, str] = {}
+        for param, header, value in (
+            ("ContentType", "Content-Type", request.content_type),
+            ("ContentLength", "Content-Length", request.content_length),
+            ("ChecksumCRC32", "x-amz-checksum-crc32", request.checksum_crc32),
+            ("ChecksumSHA256", "x-amz-checksum-sha256", request.checksum_sha256),
+        ):
+            if value is not None:
+                params[param] = value
+                headers[header] = str(value)
         try:
             url = self._client.generate_presigned_url(
                 "put_object", Params=params, ExpiresIn=expires_seconds
             )
-        except Exception as error:  # noqa: BLE001 — surfaced as a policy failure, as in Java
+        except Exception as error:  # noqa: BLE001
             return DirectUploadPolicy.failure(f"presign upload failed: {error}")
-        headers = {"Content-Type": content_type} if content_type else {}
         return DirectUploadPolicy(
             success=True,
             method="PUT",

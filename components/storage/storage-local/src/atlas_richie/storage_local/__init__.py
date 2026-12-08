@@ -16,11 +16,13 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import os
 import shutil
 import tempfile
+import zlib
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import BinaryIO
@@ -30,6 +32,7 @@ from atlas_richie.storage_core import (
     BucketNotFoundError,
     DirectDownloadPolicy,
     DirectUploadPolicy,
+    DirectUploadRequest,
     DownloadResult,
     ObjectListing,
     ObjectNotFoundError,
@@ -129,6 +132,7 @@ class LocalStorageEngine:
         target = self._object_path(bucket, key, create=True)
         target.parent.mkdir(parents=True, exist_ok=True)
         digest = hashlib.sha256()
+        crc32 = 0
         size = 0
         fd, tmp_name = tempfile.mkstemp(dir=str(target.parent), prefix=".atlas-tmp-")
         tmp = Path(tmp_name)
@@ -144,6 +148,7 @@ class LocalStorageEngine:
                         raise StorageError(
                             f"object exceeds max_size {self._max_size}: {key!r}"
                         )
+                    crc32 = zlib.crc32(chunk, crc32)
                     digest.update(chunk)
                     out.write(chunk)
             etag = digest.hexdigest()
@@ -159,6 +164,10 @@ class LocalStorageEngine:
                     "acl": resolved_acl.value,
                     "metadata": dict(metadata or {}),
                     "etag": etag,
+                    "checksums": {
+                        "sha256": base64.b64encode(digest.digest()).decode("ascii"),
+                        "crc32": base64.b64encode(crc32.to_bytes(4, "big")).decode("ascii"),
+                    },
                 },
                 ensure_ascii=False,
             ),
@@ -181,6 +190,7 @@ class LocalStorageEngine:
             content_type=meta.get("content_type"),
             last_modified=datetime.fromtimestamp(info.st_mtime, tz=timezone.utc),
             metadata=dict(meta.get("metadata") or {}),
+            checksums=dict(meta.get("checksums") or {}),
         )
 
     def stat_object(self, bucket: str, key: str) -> ObjectStat:
@@ -240,6 +250,10 @@ class LocalStorageEngine:
         return DirectUploadPolicy.failure(
             "local filesystem storage does not support presigned upload URLs"
         )
+
+    def issue_direct_upload_policy(self, bucket: str, request: DirectUploadRequest) -> DirectUploadPolicy:
+        return self.presign_upload(bucket, request.key, expires_seconds=request.expires_seconds,
+                                   content_type=request.content_type)
 
     def presign_download(
         self, bucket: str, key: str, *, expires_seconds: int = 900

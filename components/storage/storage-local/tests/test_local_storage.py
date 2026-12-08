@@ -219,3 +219,22 @@ class TestBucketLifecycle:
             store.create_bucket("b")
             store.put_object("b", "k", b"x")
         assert (tmp_path / "cm" / "b" / "k").read_bytes() == b"x"
+
+def test_checksum_values_and_old_sidecars(tmp_path):
+    import base64
+    import hashlib
+    import json
+    import zlib
+
+    engine = LocalStorageEngine(tmp_path)
+    engine.put_object("objects", "key", b"abc")
+    stat = engine.stat_object("objects", "key")
+    assert stat.checksums == {
+        "sha256": base64.b64encode(hashlib.sha256(b"abc").digest()).decode(),
+        "crc32": base64.b64encode(zlib.crc32(b"abc").to_bytes(4, "big")).decode(),
+    }
+    sidecar = tmp_path / "objects" / "key.atlas-meta.json"
+    meta = json.loads(sidecar.read_text())
+    del meta["checksums"]
+    sidecar.write_text(json.dumps(meta))
+    assert engine.stat_object("objects", "key").checksums == {}

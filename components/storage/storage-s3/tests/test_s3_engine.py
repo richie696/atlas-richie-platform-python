@@ -170,3 +170,32 @@ class TestErrorTranslation:
         broken = S3StorageEngine(client=_Broken())
         with pytest.raises(StorageError, match="AccessDenied"):
             broken.delete_object(bucket, "k")
+
+
+def test_constrained_presign_and_checksum_readback(engine, bucket):
+    import base64
+    import hashlib
+    from urllib.error import HTTPError
+
+    from atlas_richie.storage_core import DirectUploadRequest
+
+    body = b"validated payload"
+    digest = base64.b64encode(hashlib.sha256(body).digest()).decode("ascii")
+    policy = engine.issue_direct_upload_policy(
+        bucket, DirectUploadRequest("verified", content_length=len(body),
+                                    content_type="text/plain", checksum_sha256=digest))
+    assert policy.success
+
+    def put(data, headers):
+        request = urllib.request.Request(policy.upload_url, method="PUT", data=data, headers=headers)
+        with urllib.request.urlopen(request, timeout=10) as response:
+            return response.status
+
+    with pytest.raises(HTTPError):
+        put(b"x" * len(body), policy.headers)
+    with pytest.raises(HTTPError):
+        put(body, {**policy.headers, "Content-Type": "application/octet-stream"})
+    assert put(body, policy.headers) == 200
+    assert engine.stat_object(bucket, "verified", include_checksums=True).checksums == {
+        "sha256": digest,
+    }
