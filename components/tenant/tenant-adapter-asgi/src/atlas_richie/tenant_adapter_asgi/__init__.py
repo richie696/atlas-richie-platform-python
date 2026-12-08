@@ -50,7 +50,7 @@ class TenantASGIMiddleware:
         path = scope.get("path", "")
         resolution = self._resolver.resolve(path, header_map(scope))
         if resolution.denied:
-            await self._deny(send, resolution.error_code, resolution.error_message)
+            await send_denial(send, self._deny_status, resolution.error_code, resolution.error_message)
             return
         if resolution.principal is None:
             await self.app(scope, receive, send)
@@ -58,20 +58,21 @@ class TenantASGIMiddleware:
         with TenantContext.bind(resolution.principal):
             await self.app(scope, receive, send)
 
-    async def _deny(self, send: Send, code: str | None, message: str | None) -> None:
-        body = json.dumps(
-            {"error": code or "TENANT_AUTH_MISSING_TOKEN", "message": message or ""},
-            ensure_ascii=False,
-        ).encode("utf-8")
-        await send({
-            "type": "http.response.start",
-            "status": self._deny_status,
-            "headers": [
-                (b"content-type", b"application/json; charset=utf-8"),
-                (b"content-length", str(len(body)).encode("latin-1")),
-            ],
-        })
-        await send({"type": "http.response.body", "body": body, "more_body": False})
+
+async def send_denial(send: Send, status: int, code: str | None, message: str | None) -> None:
+    body = json.dumps(
+        {"error": code or "TENANT_AUTH_MISSING_TOKEN", "message": message or ""},
+        ensure_ascii=False,
+    ).encode("utf-8")
+    await send({
+        "type": "http.response.start",
+        "status": status,
+        "headers": [
+            (b"content-type", b"application/json; charset=utf-8"),
+            (b"content-length", str(len(body)).encode("latin-1")),
+        ],
+    })
+    await send({"type": "http.response.body", "body": body, "more_body": False})
 
 
 __all__ = ["TenantASGIMiddleware", "header_map"]
