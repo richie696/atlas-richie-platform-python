@@ -18,7 +18,7 @@ FastAPI、Django、Flask、CLI、Worker 或无框架脚本中显式装配所需�
 | `atlas-richie-mcp-legacy` | 可选 `2025-11-25` legacy dialect 兼容层 | MCP |
 | `atlas-richie-oauth` | OAuth 2.1 客户端、元数据、PKCE 与资源服务契约 | contracts + HTTP component |
 | `atlas-richie-oauth-jose` | RS256 JWT/JWKS 本地验签适配器 | OAuth component + JOSERFC |
-| `atlas-richie-platform` | 已验证组合的安装入口 | contracts + HTTP + MCP + OAuth |
+| `atlas-richie-platform` | 工作区组件的组合安装入口 | 依赖见 [platform 清单](foundation/platform/pyproject.toml) |
 
 基线为 Python 3.12；支持窗口与版本策略见
 [VERSIONING.md](VERSIONING.md)。`uv.lock` 是可提交的开发/CI 解析记录。

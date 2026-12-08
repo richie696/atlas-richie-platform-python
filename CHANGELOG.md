@@ -11,6 +11,22 @@ categories and Semantic Versioning.
 
 ### Added
 
+- OCR 新增扫描 PDF 解析、Tesseract、PaddleOCR、PaddleOCR-VL、MinerU，以及四家云 OCR 适配。Tesseract 和 PaddleOCR 已通过真实模型识别验收。
+- 自托管 OCR 新增 `deploy/ocr-sidecars`：实现 Atlas PaddleOCR-VL 与 MinerU 协议的 sidecar 服务（仅标准库，运行在模型自己的虚拟环境），附 stub 引擎离线自检；两个适配器已通过真实模型识别验收。
+- 平台新增 i18n 字典、MongoDB 租户仓储、审计日志、OpenTelemetry、gRPC 服务发现、NATS、MQTT 和 Pulsar 消息适配。AI 客户端支持对话、流式响应、批量嵌入、分账户密钥池和多模态接口。
+- 对象存储增加 OSS、COS、OBS、TOS、KS3 和文件共享适配。OSS、COS、OBS、TOS 已通过真实桶对象与预签名验收。
+- 向量存储新增 Redis Search、Milvus、Qdrant、Weaviate、Neo4j 与 MongoDB Atlas 适配，均已通过真实服务上的权限过滤和检索验收，其中 Atlas 使用官方 Atlas Local。DashVector、VikingDB 和腾讯 VectorDB 适配已通过本地协议测试。
+
+- 持久化 SQLAlchemy 适配器增加主键限定的批量写入、乐观锁和按公开字段分页排序。Alembic 支持多组件版本目录、待迁移版本查询和离线 SQL 预览。
+
+- 状态机支持 YAML/JSON 定义装配、按名移除和检查定义，以及慢规则执行告警。
+
+- Vector 支持命名 Store 的启动装配、连接复用与健康快照。pgvector 提供目标表可读探针，Cohere v2 重排驱动可单独安装并注入现有检索入口。
+
+- Sentinel 熔断器支持按秒统计失败率、手动打开以及带可选兜底值的同步执行。
+
+- `atlas-richie-concurrency-core` 新增四个 asyncio 入口，支持按输入顺序汇总、取首个成功结果、相对超时与有界分批执行。
+
 - **MDC 拦截与脱敏 SPI** (`atlas_richie.desensitize_logging`): 新增包
   `atlas-richie-desensitize-logging`，1:1 对位 Java
   `cn.richie696.component.desensitize.logging`（BACKLOG desensitize 段第一项；
@@ -309,6 +325,13 @@ categories and Semantic Versioning.
 
 ### Changed
 
+- **KS3 按官方文档补齐**（2026-12-08）：`cloud_storage_engine("ks3", ...)` 内置金山云
+  「Endpoint 与 Region 的对应关系」的 9 个 region 与外网/内网域名，`ks3_host` 可省略并
+  缺省取该 region 的官方域名，显式传入时必须与签名 region 一致（官方说明不匹配会返回
+  307 跳转）；旧 `ksyun.com` 域名同样接受。共享生命周期夹具在 `GET Bucket versioning`
+  返回「不支持」时按未开启版本控制处理（KS3 的 S3 兼容表未实现该接口）。新增 11 条离线
+  用例 `tests/test_ks3_profile.py`。KS3 需企业认证，未做真实桶验证，完成标准为代码完成。
+
 - **`sentinel-contracts` is green and its failures stay diagnosable**: the job
   had never passed since it was introduced on 2026-11-17 and had failed six runs in a
   row. It has now been green for three consecutive runs (`44703731871`,
@@ -561,6 +584,13 @@ categories and Semantic Versioning.
    48 in `test_redis_field_manager_with_lock.py`,
    35 in `test_redis_collection_struct_with_lock.py`,
     8 in `test_redis_bloom_filter_atomicity.py`).
+
+- **Azure 组件全部移除**（2026-12-03，用户裁决）：删除 `atlas-richie-storage-azure`
+  与 `atlas-richie-secret-azure-keyvault` 两个包，并清理 workspace 成员、uv sources、
+  `versions.toml` 与平台聚合包 `atlas-richie-platform` 的依赖登记。Azure Blob 与
+  Azure Key Vault 不再开发与测试，此前 Azurite 3.35.0 的验收记录随组件作废。
+  平台登记包由 102 降至 100，uv workspace 成员由 100 降至 98。
+  同时移除 secret-core 的 `SecretBackend.AZURE` 枚举值与各包文档中的 Azure 表述。
 
 ### Added (R-M5 follow-ups)
 

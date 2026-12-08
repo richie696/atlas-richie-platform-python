@@ -1,6 +1,6 @@
 # 未完成工作清单
 
-> 截至 2026-11-21。已完成 71 项任务、72 个登记包（70 个 workspace 成员）。本清单只列**未完成**项。
+> 更新于 2026-12-03。平台现有 100 个登记包，其中 98 个是 uv workspace 成员。各项保留验收结果和剩余范围。
 > 优先级：P0 需你决策（阻塞）· P1 高价值缺口 · P2 剩余 provider · P3 未移植组件 · P4 技术债。
 > 规模：S（<半天）· M（1–2 天）· L（>2 天，建议单独立项）。
 > 原则：纯算法/契约 core 零第三方依赖；驱动隔离在适配器包；非必要不耦合，必要时桥接。
@@ -47,29 +47,31 @@
 - [x] **投影版本 / manifest 与 bulk 批量入库**（M）
   投影状态机、版本→vectorId manifest、延迟清理 outbox 落在
   `atlas-richie-vector-persistence-sqlalchemy`；bulk 管线以可观测事件流驱动写入。
-- [ ] **topology runtime / bootstrap / registry**（M）
-  多 Store 命名拓扑、连接注册表、启动编排。Java 零 Spring 部分可移植。
-  目前只能单 Store，无法按名路由多库。
-- [ ] **rerank 模型绑定**（M，需驱动）
-  `Reranker` SPI 已定义、`SearchOptions.rerank` 已消费，但无具体重排模型适配器。
-- [ ] **diagnostics**（S）
-  `VectorHealthReport` / 分类错误 / 健康快照，纯算法。
+- [x] **topology runtime / bootstrap / registry**（2026-12-01）
+  `VectorTopologyRuntime` 支持按名路由、启动期共享连接、必需 Store 失败回收和可选 Store 降级。
+  真实 pgvector 验证两个命名 Store 的表、写入与检索互相隔离。
+- [x] **rerank 模型绑定**（2026-12-01）
+  独立的 `atlas-richie-vector-rerank-cohere` 接入 `SearchOptions.rerank`。
+  本地 HTTP 契约测试覆盖请求、重排、非法索引、限流和重定向。Cohere 云端账号调用待接入方验证。
+- [x] **diagnostics**（2026-12-01）
+  提供 `VectorHealthReport`、Store 健康快照与错误分类。真实 pgvector 验证目标表可读及目标表缺失时的降级报告。
 
 ### statemachine
-- [ ] **定义加载（YAML/JSON）**（M）
-  目前机器只能 Python 代码定义；Java 有 YAML/JSON loader + 定义注册表。
-- [ ] **异步批量 DB 落库**（M，吞吐优化）
-  同步持久化已交付（#47）；Java 的 AsyncThreadStorageManager 批量 flush/去重/重排队
-  是性能优化，正确性已覆盖，有真实负载再做。
-- [ ] **registry 完整面 + 执行超时监控**（S）
-  remove/contains/getNames/clear；executionTimeoutMs 慢 guard 监控。
+- [x] **定义加载（YAML/JSON）**（2026-12-01）
+  `atlas-richie-statemachine-config` 加载定义并校验状态引用。调用方按名称绑定条件与动作，复用现有引擎注册入口。
+  YAML 和 JSON 文件均经过状态流转测试。
+- [x] **异步批量 DB 落库**（2026-12-02）。BatchStateWriter 提供有界队列、计时/数量触发和关停 flush。SQLite 验证提交回执丢失后重试，PostgreSQL 三个并行写入方投影 300 个不同序号，历史无重复、最终状态取最新序号。生产吞吐量尚无业务负载基准。
+- [x] **registry 完整面 + 执行超时监控**（2026-12-01）
+  引擎增加 `remove`、`contains`、`get_names` 和 `clear`，注册表操作保留持久化状态。
+  `execution_timeout_ms` 对慢规则求值发出告警，转换及持久化继续按既有语义执行。
 
 ### persistence
-- [ ] **数据安全护栏**（M）
-  乐观锁、批量更新行数上限、BlockAttack（禁全表 update/delete）、分页排序映射。
-  机制是 MyBatis 特有，护栏语义可移植。
-- [ ] **多组件 changelog 聚合**（S）
-  对位 liquibase 的 ChangeLogRegistry + 通配解析 + 启动 dry-run。
+- [x] **数据安全护栏**（2026-12-02）
+  SQLAlchemy 的 `GuardedTable` 要求每次写入提供有数量上限的主键，支持整数版本的原子乐观锁。分页排序键显式映射到列。
+  SQLite 和 PostgreSQL 均验证了并发写入只有一个成功、写入冲突回滚和批量边界。护栏作用于显式调用的入口。
+- [x] **多组件 changelog 聚合**（2026-12-02）
+  `ChangeLogRegistry` 支持按通配符发现版本目录。Alembic 启动预演可列出待执行版本、生成 revision 的离线 SQL。
+  两种数据库均验证了独立分支部分升级后的续跑和到达全部 heads 后的空预演。
 
 ### cache
 - [x] **L1 统计 / read-through / write-through**（M）
@@ -244,79 +246,70 @@
   了这条声明。
 
 ### document-parser
-- [ ] **ParserProperties 配置面**（S）
-  maxSegmentCharacters 默认 16KiB（目前 unbounded）等旋钮。
-- [ ] **Read* 流式 API 对齐**（M）
-  ReadEvent/ReadResult/ReadSummary/ReadListener 与 ParseEvent 的完整对位。
+- [x] **ParserProperties 配置面**（2026-12-02）。路由支持分段上限（默认 16,384 字符）、超时（默认两分钟）、图片事件和启用开关。单文档可覆盖。
+- [x] **Read* 流式 API 对齐**（2026-12-02）。DocumentReader 提供惰性事件、监听器、批量读取和聚合结果。已验证非 seekable 输入、提前结束、图片事件与单文件失败后继续。
 
 ### storage-core
-- [ ] **checksum / storage-class 面**（S，需驱动）
-  ObjectStat 缺 CRC32/SHA256/storageClass；DirectUploadRequest 缺 expected size/MIME/checksum。
+- [x] **checksum / storage-class 面**（2026-12-02）。本地存储提供 CRC32/SHA256；S3 映射服务端返回的校验值和存储类。RustFS 真机 PUT 验证了预签名 MIME、长度、SHA256 签名、损坏内容拒绝和校验值回读。
 
 ### tenant
-- [ ] **SQL 自动 ORM 拦截**（M，**需先定义 ORM 模型**）
-  do_orm_execute 自动注入租户谓词。目前交付显式助手（#56），自动拦截待平台有模型。
-- [ ] **tenant-gateway 模块**（M）
-  网关侧租户过滤 / token 吊销 / 过期通知 SPI。
-- [ ] **租户开通 / 迁移管理**（L）
-  provisioning/migration/状态机 reconcile，MyBatis+Vault 绑定，建议单独立项。
+- [x] **SQL 自动 ORM 拦截**（2026-12-02）。TenantRow 将租户列纳入 ORM 主键，TenantSession 自动给 ORM 查询添加租户条件并校验工作单元写入。SQLite 和 PostgreSQL 均通过同主键跨租户隔离、别名、修改和删除验证。
+- [x] **tenant-gateway 模块**（2026-12-02）。ASGI TenantGateway 接收签发方已验证的身份，重建下游租户头并限制断言期限。过期通知、吊销及其故障路径通过 ASGI 测试，签发方实现由部署应用注入。
+- [x] **租户开通 / 迁移管理**（2026-12-02）。持久化开通、迁移与分阶段 reconcile。使用真实 PostgreSQL 与 Vault KV 验证 COLUMN → TABLE → SCHEMA → DATABASE，切换前逐行核对目标数据。
 
 ### concurrency
-- [ ] **StructuredConcurrency 形态的 async facade**（M）
-  gather_all/race/with_deadline/gather_batched 映射到 asyncio.TaskGroup。
-- [ ] **CircuitBreaker 增量**（S）
-  时间滑动窗口、forceOpen、同步 execute(task, fallback)（sentinel 已有 CB 基础）。
+- [x] **StructuredConcurrency 形态的 async facade**（2026-12-01）
+  `concurrency-core` 提供 `gather_all`、`race`、`with_deadline`、`gather_batched`。真实事件循环用例验证了按序汇总、首个成功、失败与取消后的清理、超时和批次边界。
+- [x] **CircuitBreaker 增量**（2026-12-01）
+  Sentinel 现有原语已提供按完成时间统计的滑动窗口、`force_open()` 与同步 `execute(task, fallback)`。同步与异步入口共享半开探测配额，定向测试覆盖窗口边界、线程竞争以及强制打开后的迟到结果。
 
 ---
 
 ## P2 · 剩余 provider（按真实需求逐个接，每个 S–M）
 
-### storage（已交付 core / s3 / local；剩 10）
-- [ ] minio（S，可复用 s3 适配器，force_path_style）
-- [ ] oss（阿里云）· [ ] cos（腾讯）· [ ] obs（华为）· [ ] tos（火山）· [ ] ks3（金山）
-- [ ] azure blob
-- [ ] ftp · [ ] sftp · [ ] smb（需各自驱动）
+### storage（云端验收已结项）
+- [x] MinIO（2026-12-02）。复用 S3StorageEngine 的路径寻址，真实 MinIO RELEASE.2025-09-07T16-13-09Z 通过 17 项对象生命周期和签名测试。
+- [x] OSS（阿里云，2026-12-02，杭州临时私有桶完成对象读写、元数据、分页、预签名 PUT/GET，验收后已确认删桶）· [x] cos（腾讯，2026-12-02，真实桶完成读写、元数据、分页、预签名 PUT/GET 与删除）· [x] OBS（华为，2026-12-02，北京四区真实桶完成对象生命周期、分页、预签名与清理验收）· [x] tos（火山，2026-12-03，上海 cn-shanghai 真实桶 peets-rydeen-ai-poc 完成对象读写、元数据、分页、预签名 PUT/GET、删除与前缀清理验收）· [x] ks3（金山，2026-12-08，按官方文档实现完成：region/endpoint 对应表与一致性校验、AWS V4 签名、虚拟主机寻址、离线用例 11 条；因需企业认证不做真实桶验证，完成标准为代码完成）
+  KS3 按金山云官方文档实现（Endpoint 与 Region 对应关系、AWS V4 签名、虚拟主机寻址），补齐 endpoint 推导与一致性校验及 11 条离线用例；该服务需企业认证，个人账号无法开通，故不做真实桶验证，完成标准为代码完成。TOS 已于 2026-12-03 在上海地域真实桶通过验收，测试只写入 `atlas-richie-it/<随机 uuid>/`，结束后确认该前缀下无残留对象。
+- [x] Azure Blob —— 按用户裁决移除（2026-12-03）：Azure 相关组件全部删除，不再开发与测试。已移除 `atlas-richie-storage-azure`（未跟踪的在途实现）与 `atlas-richie-secret-azure-keyvault`（11 个已跟踪文件），并清掉 workspace 成员、uv sources、`versions.toml` 与平台聚合包登记；此前 Azurite 3.35.0 的验收记录随组件作废；同时移除 secret-core 的 `SecretBackend.AZURE` 枚举值与各包文档中的 Azure 表述。
+- [x] FTP · [x] SFTP · [x] SMB（2026-12-02）。真实 FTP、OpenSSH 与 Samba 服务分别通过覆盖写、读取、分页、删除与签名回退验证，SFTP 校验主机密钥，SMB 验证了加密会话。
 
-### vector（已交付 core / pgvector / chunk-adapter；剩 9）
-- [ ] redis（RediSearch）· [ ] milvus · [ ] qdrant · [ ] weaviate
-- [ ] neo4j · [ ] mongodb-atlas · [ ] dashvector · [ ] vikingdb · [ ] tencent-vectordb
+### vector（剩 3 项后端验收）
+- [x] Redis Search · [x] Milvus · [x] Qdrant · [x] Weaviate（2026-12-02）。四个独立服务各自验证写入、更新、删除、分数阈值与权限过滤。同租户可见记录排在错误租户记录之后时，topK=1 仍能返回可见记录。
+- [x] Neo4j（5.26 Community，Bolt 实测通过 ACL、分数、候选向量、覆盖写和删除）· [x] MongoDB Atlas（官方 Atlas Local 8.0，真实 mongot 与 $vectorSearch 验收通过；未连接托管集群） · [ ] dashvector · [ ] vikingdb · [ ] tencent-vectordb
 
 > 每个 provider 需：能力声明 + 分数语义 + ACL 下推 + 真实后端集成测试（干净 skip 门禁）。
-> 本机已有 milvus（19530）/ qdrant / weaviate / neo4j 容器可复用。
+> DashVector、VikingDB、腾讯 VectorDB 已接入。云端验收要求预先指定可写测试集合。
 
 ---
 
-## P3 · 完全未移植组件（建议按需求立项，L）
+## P3 · 平台组件移植（建议按需求立项，L）
 
-- [ ] **ocr**（10 模块）——与 document-parser 纯图 PDF 直接相关，补上 RAG 才能处理扫描件。
-  需 OCR 驱动（paddle/tesseract/云 OCR）。core 2176 行可先移植。
-- [ ] **messaging-core**（2077 行）——12 个 provider 在 Java 侧本就是 20 行空壳，
-  只有 core + pulsar(85) 有实质内容。
-- [ ] **i18n**（712 行）
-- [ ] **logging**（2294 行）
-- [ ] **observability**（6 模块）
-- [ ] **mongodb**（3907 行）
-- [ ] **nats**（6545 行）· [ ] **mqtt**（13786 行）
-- [ ] **grpc**（2155 行）
-- [ ] **ai**（18356 行，最大模块）
-- [ ] **microservice**（1140 行）
-- [ ] **dao / liquibase 编排**（部分已被 persistence 覆盖，剩多组件聚合）
+- [ ] **OCR**。Tesseract 已识别双页扫描 PDF，并验证分段及空白页处理。PaddleOCR 通过本机 PP-OCRv4 子进程和官方 PaddleX HTTP 服务两条路径，均从图片识别出 `ATLAS 696`。PaddleOCR-VL 与 MinerU 已通过 [Atlas sidecar](deploy/ocr-sidecars/README.md) 部署真实模型完成识别验收（PaddleOCR-VL 走 CPU 推理；MinerU 走 basic 档，standard 档的 llama.cpp VLM 在本机加载崩溃）。阿里、百度、腾讯、火山四家云 OCR 已通过 9 个鉴权、响应与错误处理用例，仍待云端识别验收。
+  跨组件验收使用双页扫描 PDF。经 Tesseract 识别和带页码分段后，llama.cpp 生成 64 维向量；Qdrant 中存在另一租户的同文记录时，按租户检索仍命中原件第 2 页。
+- [x] **messaging-core**。Python 与 Java Jackson 双向往返、Redis 跨客户端认领通过。Apache Pulsar 4.0.7 实测延迟投递、业务失败负确认、同 ID 重投、完成后去重与 ACK。
+- [x] **i18n**。请求级语言隔离、回退、消息参数、嵌套注入以及两个独立客户端访问真实 Redis 字典均已验收。
+- [x] **logging**。同步与异步操作审计、ASGI、脱敏、JSON 与 SQLite 已验证。批量持久化覆盖容量限制、并发 flush、关闭、事务回滚以及提交回执丢失后的安全重放。
+- [x] **observability**。W3C 传播、ASGI 和日志关联、无采样 HTTP 5xx 计数通过。使用 OTLP/HTTP 向独立 Collector 0.166.0 实际发送 trace 与指标，并在接收端匹配 trace ID、操作次数和耗时。
+- [x] **mongodb**。真实 MongoDB 7 副本集验证了租户隔离、审计、事务提交和回滚、批量更新、分页、删除、TTL 与对象缓存；另验证 Sentinel 熔断时零写入、慢查询告警、错误 span 与计数。Python 通过仓储配置传入策略。
+- [x] **nats**。真实 JetStream 验证 durable 恢复、W3C 跨连接传播、消费端租约、ACK 丢失与 Redis 竞争。实测配置漂移拒绝和服务端 MAX_DELIVERIES 事件持久化：死信目标暂不可用时保留 advisory，恢复后读取原消息并投递。
+- [x] **mqtt**。EMQX 5.8.8 验证了 MQTT 3.1.1/5 的 QoS、遗嘱、断线重订阅及过期 ACK 拒绝。真实服务验证了应用心跳、PUBACK 延迟和失败率、Redis 跨客户端过滤，以及持久会话恢复和 v5 消息属性。
+- [x] **grpc**。已验证四种 RPC、请求身份、服务端指标、限流、优雅退出和双节点发现轮转；长连接池复用、摘除后排空、流式完成回调与客户端/服务端父子 span 均已通过真实 RPC。
+- [ ] **ai**。真实 llama.cpp 已验证文本对话、SSE 和批量嵌入。回环 HTTP/WebSocket 测试覆盖租户和账户密钥隔离、429 冷却、图像和音频调用、DashScope 与智谱语音会话，以及 DashScope 短期令牌交换。腾讯 TC3 签名与 Java 测试向量一致。厂商多模态、语音及短期令牌的云端验收仍待完成。
+  对话支持按模型熔断与按请求选择工具。测试验证了半开恢复、取消流、执行回调前校验整批参数，以及回调启动后限制回退，避免重复执行带副作用的操作。
+- [x] **microservice**。真实同步与异步 HTTP 客户端验证入站请求 ID 透传、可信目标白名单、显式 ID 优先以及请求上下文隔离。
+- [x] **dao / liquibase 编排**（2026-12-02）：本项剩余的多组件聚合已随 P1 persistence 交付。
 
 ---
 
 ## P4 · 技术债 / 已知限制
 
-- [ ] **cache 5 项 keyspace 通知测试满负载下不稳定**（S）
-  测试自身注释承认 Redis activeExpireCycle 采样窗口问题；conf 已开 KEA。
-  需查清是测试时序还是监听器问题（非环境性 CONFIG 禁用——conf 里 KEA 已开）。
-- [ ] **streammq wire format 与 Java 不兼容**（已知取舍，非缺陷）
-  Java 写单字段 `data`=Base64(JSON)，Python 写 `body`/`type`/`business_id`。
-  你批准的「Python 原生核心」决定的后果：混编舰队无法互消费，也断掉 Java
-  statemachine 状态同步流。若要互通需加兼容层（M）。
-- [ ] **streammq metrics / health / admin / tracing**（M）
-  README 标注刻意延后；backlog() 是唯一存活面。
-- [ ] **document-fetcher DNS rebinding 窗口**（M，安全加固）
-  校验与建连之间解析可能不同；彻底消除需把连接钉在校验过的 IP（自定义 transport）。
+- [x] **cache keyspace 通知稳定性**（2026-12-02）。等待 Redis PSUBSCRIBE 确认，回调按完整物理键判定。真实 Redis 上六个进程并行、十二轮共 61 次用例通过，覆盖过期、删除、重复订阅清理、监听器抛错后继续消费。
+- [x] **StreamMQ Java 线格式**（2026-12-02）。可选 Java 生产模式，消费者自动识别两种格式。Jackson DTO 与 Python 通过真实 Redis 双向验证 StateSyncMessage 的 syncKey，Redis 套件 49 项通过。
+- [x] **StreamMQ metrics / health / admin / tracing**（2026-12-02）。可读发布计数与耗时、Redis 健康和消费组 lag/pending。真实 Redis 与 OpenTelemetry SDK 验证了生产和消费 span 的父子关系，Redis 套件 50 项通过。
+- [x] **document-fetcher 逐跳 DNS 与连接目标绑定**（2026-12-01）
+  每一跳先校验全部解析地址，传输层只向通过校验的 IP 直连，保留原域名的 HTTP Host、TLS SNI 与证书校验。
+  回归用例覆盖真实 HTTP 重定向、环境代理隔离，以及同一 IP 上跨域重定向的 TLS 证书拒绝。
 - [x] **desensitize CUSTOM/customStrategy 死字段**（S）
   2026-11-21 结项：逐行核对 Java 源码后确认**不是死字段**——Java 的
   `MaskRule.customStrategy` 同样只承载参数（Java 自己的查找链也标注 planned in V2），
@@ -381,10 +374,7 @@
 
 ---
 
-## 建议推进顺序
+## 后续验收
 
-1. **P0 已清**：Redis 轮换与 console 归属均已裁决结项。
-2. **P1 里挑已解锁的**：tenant SQL 自动拦截（需先定 ORM 模型）。
-   （vector 投影版本 / bulk 管线已交付，见 CHANGELOG。）
-3. **P2 按真实用到的 provider 接**，不要一次全接（每个都要真实后端测试）。
-4. **P3 按业务需求立项**，ocr 与 RAG 链关联最紧。
+1. P2 的三项向量库验收需要对应厂商的测试集合。各适配器 README 列出了连接配置、测试入口与资源清理范围。
+2. P3 的 OCR 和 AI 按引擎记录验收证据。自托管引擎需要对应模型服务，付费云接口需要该产品的测试授权。

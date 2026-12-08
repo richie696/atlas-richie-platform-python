@@ -18,6 +18,7 @@ members = [
   "components/web/web-protection",
   "components/web/web-protection-adapter-asgi",
   "components/statemachine/statemachine-core",
+  "components/statemachine/statemachine-config",
   "components/statemachine/statemachine-redis",
   "components/statemachine/statemachine-sqlalchemy",
   "components/redis-streammq",
@@ -37,10 +38,38 @@ members = [
   "components/storage/storage-core",
   "components/storage/storage-s3",
   "components/storage/storage-local",
+  "components/storage/storage-fileshare",
   "components/vector/vector-core",
   "components/vector/vector-pgvector",
+  "components/vector/vector-dashvector",
+  "components/vector/vector-milvus",
+  "components/vector/vector-mongodb-atlas",
+  "components/vector/vector-neo4j",
+  "components/vector/vector-qdrant",
+  "components/vector/vector-redis",
+  "components/vector/vector-tencent-vectordb",
+  "components/vector/vector-vikingdb",
+  "components/vector/vector-weaviate",
+  "components/vector/vector-rerank-cohere",
   "components/vector/vector-chunk-adapter",
   "components/vector/vector-persistence-sqlalchemy",
+  "components/ai",
+  "components/grpc",
+  "components/i18n",
+  "components/logging",
+  "components/messaging/messaging-core",
+  "components/microservice",
+  "components/mongodb",
+  "components/mqtt",
+  "components/nats",
+  "components/observability",
+  "components/ocr/ocr-core",
+  "components/ocr/ocr-parser-adapter",
+  "components/ocr/ocr-tesseract",
+  "components/ocr/ocr-cloud",
+  "components/ocr/ocr-paddle",
+  "components/ocr/ocr-paddle-vl",
+  "components/ocr/ocr-mineru",
   "components/mcp",
   "components/oauth",
   "components/secret/secret-core",
@@ -48,7 +77,6 @@ members = [
   "components/secret/secret-vault",
   "components/secret/secret-openbao",
   "components/secret/secret-aws-kms",
-  "components/secret/secret-azure-keyvault",
   "components/secret/secret-gcp-kms",
   "components/secret/secret-pkcs11",
   "components/secret/secret-aliyun-kms",
@@ -89,6 +117,7 @@ atlas-richie-mfa-secret-adapter = { workspace = true }
 atlas-richie-web-protection = { workspace = true }
 atlas-richie-web-protection-adapter-asgi = { workspace = true }
 atlas-richie-statemachine-core = { workspace = true }
+atlas-richie-statemachine-config = { workspace = true }
 atlas-richie-statemachine-redis = { workspace = true }
 atlas-richie-statemachine-sqlalchemy = { workspace = true }
 atlas-richie-redis-streammq = { workspace = true }
@@ -108,10 +137,38 @@ atlas-richie-tenant-adapter-asgi = { workspace = true }
 atlas-richie-storage-core = { workspace = true }
 atlas-richie-storage-s3 = { workspace = true }
 atlas-richie-storage-local = { workspace = true }
+atlas-richie-storage-fileshare = { workspace = true }
 atlas-richie-vector-core = { workspace = true }
 atlas-richie-vector-pgvector = { workspace = true }
+atlas-richie-vector-dashvector = { workspace = true }
+atlas-richie-vector-milvus = { workspace = true }
+atlas-richie-vector-mongodb-atlas = { workspace = true }
+atlas-richie-vector-neo4j = { workspace = true }
+atlas-richie-vector-qdrant = { workspace = true }
+atlas-richie-vector-redis = { workspace = true }
+atlas-richie-vector-tencent-vectordb = { workspace = true }
+atlas-richie-vector-vikingdb = { workspace = true }
+atlas-richie-vector-weaviate = { workspace = true }
+atlas-richie-vector-rerank-cohere = { workspace = true }
 atlas-richie-vector-chunk-adapter = { workspace = true }
 atlas-richie-vector-persistence-sqlalchemy = { workspace = true }
+atlas-richie-ai = { workspace = true }
+atlas-richie-grpc = { workspace = true }
+atlas-richie-i18n = { workspace = true }
+atlas-richie-logging = { workspace = true }
+atlas-richie-messaging-core = { workspace = true }
+atlas-richie-microservice = { workspace = true }
+atlas-richie-mongodb = { workspace = true }
+atlas-richie-mqtt = { workspace = true }
+atlas-richie-nats = { workspace = true }
+atlas-richie-observability = { workspace = true }
+atlas-richie-ocr-core = { workspace = true }
+atlas-richie-ocr-parser-adapter = { workspace = true }
+atlas-richie-ocr-tesseract = { workspace = true }
+atlas-richie-ocr-cloud = { workspace = true }
+atlas-richie-ocr-paddle = { workspace = true }
+atlas-richie-ocr-paddle-vl = { workspace = true }
+atlas-richie-ocr-mineru = { workspace = true }
 atlas-richie-mcp = { workspace = true }
 atlas-richie-oauth = { workspace = true }
 atlas-richie-secret-core = { workspace = true }
@@ -119,7 +176,6 @@ atlas-richie-secret-redis = { workspace = true }
 atlas-richie-secret-vault = { workspace = true }
 atlas-richie-secret-openbao = { workspace = true }
 atlas-richie-secret-aws-kms = { workspace = true }
-atlas-richie-secret-azure-keyvault = { workspace = true }
 atlas-richie-secret-gcp-kms = { workspace = true }
 atlas-richie-secret-pkcs11 = { workspace = true }
 atlas-richie-secret-aliyun-kms = { workspace = true }

@@ -22,10 +22,19 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: ${{ matrix.python }}
+      - name: Install Tesseract and its English model for scanned PDF tests
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libtesseract-dev libleptonica-dev tesseract-ocr-eng
+          model=$(dpkg-query -L tesseract-ocr-eng | rg '/eng\.traineddata$')
+          test -f "$model"
+          echo "ATLAS_TESSDATA=$(dirname "$model")" >> "$GITHUB_ENV"
       # --all-extras: the pytest suites need optional dependencies (`jose` → joserfc,
       # `test` → pytest/fastapi/uvicorn) that a plain sync does not install.
       - run: uv sync --all-packages --all-groups --all-extras
       - run: uv lock --check
+      - run: uv run python tools/sync_versions.py --check
+      - run: uv run python -m pytest tools/release -q
       - run: uv run python tools/dependency-check/check_core_imports.py
       # pytest, not `unittest discover`: these suites mix unittest.TestCase with
       # pytest-style modules (fixtures, importorskip, package-relative imports).
@@ -56,6 +65,17 @@ jobs:
       - run: |
           for d in \
             components/cache \
+            components/ai/tests \
+            components/grpc/tests \
+            components/i18n/tests \
+            components/logging/tests \
+            components/messaging/messaging-core/tests \
+            components/microservice/tests \
+            components/mongodb/tests \
+            components/mqtt/tests \
+            components/nats/tests \
+            components/observability/tests \
+            components/ocr \
             foundation/httpx-env/tests \
             foundation/testing/tests \
             components/secret/*/tests \
