@@ -88,32 +88,29 @@ def _post_json(url: str, body: bytes, timeout: float = _REQUEST_TIMEOUT_S):
 
 
 @pytest.fixture(scope="session")
-def go_hello_server():
+def go_hello_server(tmp_path_factory):
     if not GO_MAIN.exists():
         pytest.skip(f"Go hello world source not found at {GO_MAIN}")
     port = _allocate_port(GO_DEFAULT_PORT)
     url = f"http://127.0.0.1:{port}"
     env = os.environ.copy()
     env.setdefault("GOFLAGS", "-mod=mod")
+    binary = tmp_path_factory.mktemp("go-hello") / "hello"
+    subprocess.run(["go", "build", "-o", str(binary), str(GO_MAIN)], check=True, timeout=180, env=env)
     proc = subprocess.Popen(
-        ["go", "run", str(GO_MAIN), "-addr", f"127.0.0.1:{port}"],
+        [str(binary), "-addr", f"127.0.0.1:{port}"],
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
     )
     try:
         _wait_for_healthz(f"{url}/healthz", _HEALTHZ_TIMEOUT_S)
-    except Exception:
+        yield {"url": url, "process": proc}
+    finally:
         proc.terminate()
         try:
-            stderr = proc.stderr.read(2000).decode("utf-8", errors="replace")
-        except Exception:
-            stderr = ""
-        raise RuntimeError(f"Go hello world failed to start: {stderr}")
-    yield {"url": url, "process": proc}
-    proc.terminate()
-    try:
-        proc.wait(timeout=3.0)
-    except subprocess.TimeoutExpired:
-        proc.kill()
+            proc.wait(timeout=3.0)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
 
 
 # ---------------------------------------------------------------------------
