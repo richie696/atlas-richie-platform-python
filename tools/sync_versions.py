@@ -5,7 +5,7 @@ script:
 
 1. Reads `versions.toml` (the canonical map of package name → version).
 2. Discovers every `pyproject.toml` under the repo (skipping
-   `.venv`, `dist`, `node_modules`).
+   `.venv`, `venv`, `env`, `dist`, `node_modules`).
 3. For each `pyproject.toml`:
    - Sets the `version = "X.Y.Z"` field for the package's own name.
    - Updates every `atlas-richie-*` dependency to
@@ -44,7 +44,19 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 VERSIONS_FILE = REPO_ROOT / "versions.toml"
 
-EXCLUDE_DIRS = {".venv", "dist", "node_modules", ".git", "__pycache__"}
+# Local virtual environments kept inside the repo are gitignored
+# (see .gitignore: `.venv`, `env/`, `venv/`) and contain third-party
+# `pyproject.toml` files (e.g. pandas) that are NOT workspace members.
+# Scanning them reports false drift, so they are excluded here too.
+EXCLUDE_DIRS = {
+    ".venv",
+    "venv",
+    "env",
+    "dist",
+    "node_modules",
+    ".git",
+    "__pycache__",
+}
 
 
 def load_versions() -> dict[str, str]:
@@ -64,10 +76,16 @@ def load_versions() -> dict[str, str]:
 
 
 def discover_pyprojects() -> list[Path]:
-    """Find every `pyproject.toml` under the repo."""
+    """Find every `pyproject.toml` under the repo.
+
+    Excluded directory names are matched against the path segments
+    *relative to the repo root* only, so a checkout living under a
+    parent directory named e.g. `env` still has full coverage.
+    """
     out: list[Path] = []
     for path in REPO_ROOT.rglob("pyproject.toml"):
-        if any(part in EXCLUDE_DIRS for part in path.parts):
+        relative_parts = path.relative_to(REPO_ROOT).parts
+        if any(part in EXCLUDE_DIRS for part in relative_parts):
             continue
         out.append(path)
     return sorted(out)

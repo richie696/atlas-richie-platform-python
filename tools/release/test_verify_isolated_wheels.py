@@ -1,13 +1,24 @@
 """Guard package discovery against stale release artifacts and package renames."""
 
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
+
+from packaging.requirements import Requirement
 
 from verify_isolated_wheels import discover_packages
 
 
 class PackageDiscoveryTest(unittest.TestCase):
+    def test_platform_installs_every_other_workspace_member(self):
+        root = Path(__file__).resolve().parents[2]
+        platform = tomllib.loads((root / "foundation/platform/pyproject.toml").read_text())["project"]
+        names = {package.partition("==")[0] for package, _ in discover_packages(root)}
+        actual = {Requirement(dep).name for dep in platform["dependencies"]}
+        self.assertEqual(names - {platform["name"]}, actual)
+
+
     def test_uses_manifest_versions_and_import_roots_instead_of_stale_dist(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
