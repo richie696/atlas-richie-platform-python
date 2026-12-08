@@ -112,7 +112,7 @@ class RedisEventManager(EventOps, EventFunction):
         self._backend = backend
         self._infra = infra
         self._perf = perf
-        self._subscriptions: Dict[str, _Subscription] = {}
+        self._subscriptions: Dict[str, list[_Subscription]] = {}
         self._lock = threading.Lock()
         # R-226: in-process event bus.
         self._listeners: Dict[str, List[EventListener]] = {}
@@ -139,9 +139,13 @@ class RedisEventManager(EventOps, EventFunction):
         client = self._backend.raw_client()
         pubsub = client.pubsub()
         sub = _Subscription(pubsub, listener, pattern, pattern)
-        sub.start()
         with self._lock:
-            self._subscriptions[pattern] = sub
+            try:
+                sub.start()
+            except BaseException:
+                pubsub.close()
+                raise
+            self._subscriptions.setdefault(pattern, []).append(sub)
 
     # ── R-226: in-process event bus ─────────────────────────────
 
@@ -207,7 +211,7 @@ class RedisEventManager(EventOps, EventFunction):
         connections. In-process listeners are NOT touched (they
         stay registered; the bus is just dormant in this process)."""
         with self._lock:
-            subs = list(self._subscriptions.values())
+            subs = [sub for group in self._subscriptions.values() for sub in group]
             self._subscriptions.clear()
         for sub in subs:
             sub.stop()
@@ -232,6 +236,9 @@ class _Subscription:
 
     def start(self) -> None:
         self._pubsub.psubscribe(self._namespaced_pattern)
+        ack = self._pubsub.get_message(ignore_subscribe_messages=False, timeout=5.0)
+        if ack is None or ack.get("type") != "psubscribe":
+            raise TimeoutError("Redis did not acknowledge the keyspace subscription")
         self._thread = threading.Thread(
             target=self._pump,
             name=f"redis-event-pump:{self._user_pattern}",
@@ -245,7 +252,7 @@ class _Subscription:
             self._pubsub.close()
         except Exception:
             pass
-        if self._thread is not None:
+        if self._thread is not None and self._thread is not threading.current_thread():
             self._thread.join(timeout=2.0)
 
     def _pump(self) -> None:

@@ -656,46 +656,23 @@ class TestE2ESkippedCapabilities:
     def test_7_4_keyspace_listener(
         self, registrar: RedisProviderRegistrar
     ) -> None:
-        # R-225: implemented. Subscribe + set + delete + receive.
-        # Same retry-with-unique-key pattern as
-        # `TestKeyspaceEventListener` — Redis 8.x can drop pubsub
-        # messages under full-suite load.
-        import uuid as _uuid
-        from atlas_richie.cache_core.contracts.keyspace_listener import (
-            KeyspaceEventListener,
-        )
-        from atlas_richie.cache_redis import RedisEventManager
+        key = "r225-check"
+        target = registrar.backend.make_key(key)
+        delivered = threading.Event()
 
-        mgr: RedisEventManager = registrar.event_ops()
-        received: list[tuple[str, str, Any]] = []
-        ready = threading.Event()
+        class Listener:
+            def on_message(self, pattern, channel, data):
+                if data == target:
+                    delivered.set()
 
-        class L(KeyspaceEventListener):
-            def on_message(
-                self, pattern: str, channel: str, data: Any
-            ) -> None:
-                received.append((pattern, channel, data))
-                ready.set()
-
-        mgr.subscribe_key_event("__keyevent@0__:del", L())
+        manager = registrar.event_ops()
+        manager.subscribe_key_event("__keyevent@0__:del", Listener())
         try:
-            time.sleep(0.3)
-            for attempt in range(3):
-                key = f"e2e:ks:r225:{_uuid.uuid4().hex[:8]}"
-                received.clear()
-                ready.clear()
-                registrar.value_ops().set(key, b"v")
-                registrar.key_ops().remove_cache(key)
-                if ready.wait(timeout=4.0) and any(key in str(r[2]) for r in received):
-                    print(f"  ✅ 7.4 keyspace listener (attempt {attempt + 1})")
-                    return
-                time.sleep(0.2)
-            raise AssertionError(
-                f"keyspace del event not received in 3 attempts; received: {received!r}"
-            )
+            registrar.value_ops().set(key, b"v")
+            registrar.key_ops().remove_cache(key)
+            assert delivered.wait(3)
         finally:
-            mgr.close()
-        print("  ✅ 7.4 keyspace listener (expired + del events)")
+            manager.close()
 
     def test_7_5_perf_guard(self) -> None:
         pytest.skip(
